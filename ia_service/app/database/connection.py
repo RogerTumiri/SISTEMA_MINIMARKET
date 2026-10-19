@@ -1,5 +1,6 @@
-from sqlalchemy import create_engine
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.orm import DeclarativeBase, sessionmaker, Session
+from fastapi import Request
 import os
 from pathlib import Path
 from dotenv import load_dotenv
@@ -13,7 +14,7 @@ load_dotenv()
 
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
-    "postgresql://postgres:tumiri@localhost:5432/minimarket_db"
+    "postgresql://minimarket_runtime@localhost:5432/minimarket_db"
 )
 
 
@@ -43,9 +44,19 @@ class Base(DeclarativeBase):
     pass
 
 
-def get_db():
+@event.listens_for(Session, 'after_begin')
+def apply_scope(session, transaction, connection):
+    scope = session.info.get('scope')
+    if not scope:
+        raise RuntimeError('La conexión IA necesita empresa, sucursal y responsable')
+    for key, value in scope.items():
+        connection.execute(text('SELECT set_config(:key,:value,true)'), {'key': 'app.' + key, 'value': value})
+
+
+def get_db(request: Request):
     """Dependency que provee una sesión de DB y la cierra al terminar."""
     db = SessionLocal()
+    db.info['scope'] = request.state.scope
     try:
         yield db
     except Exception:

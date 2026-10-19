@@ -14,11 +14,18 @@ const passwordSchema = Joi.string().min(8).max(72)
   .required();
 
 export class AuthController {
+  verifyMfa = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const {error,value}=Joi.object({challengeToken:Joi.string().max(128).required(),code:Joi.string().trim().max(40).required()}).validate(req.body);
+      if(error) throw new AppError('VALIDACION',error.message,400);
+      return successResponse(res,await svc.verifyMfa(value.challengeToken,value.code),'Segundo factor validado');
+    } catch(err) {next(err);}
+  };
   login = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { error, value } = Joi.object({
-        username: Joi.string().required(),
-        password: Joi.string().required(),
+        username: Joi.string().max(150).required(),
+        password: Joi.string().max(256).required(),
       }).validate(req.body);
       if (error) throw new AppError('VALIDACION', error.message, 400);
 

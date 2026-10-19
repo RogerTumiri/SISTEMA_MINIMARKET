@@ -420,14 +420,9 @@ INSERT INTO configuracion_negocio (clave, valor, descripcion) VALUES
     ('metodos_pago',         'EFECTIVO,TARJETA_DEBITO,TARJETA_CREDITO,QR', 'Métodos de pago habilitados');
 
 -- ============================================================
--- USUARIO ADMINISTRADOR INICIAL
--- Password: Admin123! (hash BCrypt con 12 rounds)
--- ============================================================
-INSERT INTO usuarios (rol_id, nombre_completo, email, username, password_hash) VALUES
-    (1, 'Administrador del Sistema', 'admin@minimarket.com', 'admin',
-     '$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LGqvB2pUbJ0ZWZoOa');
+-- El administrador se provisiona con setup-database.js y ADMIN_INITIAL_PASSWORD.
+-- No se incluyen contraseñas predeterminadas.
 
--- ============================================================
 -- PRODUCTOS DE EJEMPLO (DEMO)
 -- ============================================================
 INSERT INTO proveedores (nombre_empresa, contacto, telefono, email) VALUES

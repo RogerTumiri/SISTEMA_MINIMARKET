@@ -9,7 +9,7 @@ export class CajasService {
 
   async abrir(userId: string, montoApertura: number, observaciones?: string) {
     const yaAbierta = await this.cajaRepo.findOne({
-      where: { usuario_id: userId, estado: 'ABIERTA' },
+      where: { usuario_id: userId, estado: 'ABIERTA' }, loadEagerRelations:false, lock: { mode: 'pessimistic_write' },
     });
     if (yaAbierta) throw new AppError('CAJA_ABIERTA', 'Ya tienes una caja abierta', 400);
 
@@ -23,7 +23,7 @@ export class CajasService {
 
   async cerrar(userId: string, montoCierre: number, observaciones?: string) {
     const caja = await this.cajaRepo.findOne({
-      where: { usuario_id: userId, estado: 'ABIERTA' },
+      where: { usuario_id: userId, estado: 'ABIERTA' }, loadEagerRelations:false, lock: { mode: 'pessimistic_write' },
     });
     if (!caja) throw new AppError('CAJA_CERRADA', 'No tienes una caja abierta', 400);
 

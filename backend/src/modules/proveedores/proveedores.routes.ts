@@ -12,12 +12,12 @@ const router = Router();
 const repo   = AppDataSource.getRepository(Proveedor);
 
 const schema = Joi.object({
-  nombre_empresa: Joi.string().max(150).required(),
-  nit_ruc:        Joi.string().max(20).optional(),
-  contacto:       Joi.string().max(100).optional(),
-  telefono:       Joi.string().max(20).optional(),
-  email:          Joi.string().email().optional(),
-  direccion:      Joi.string().optional(),
+  nombre_empresa: Joi.string().trim().max(150).required(),
+  nit_ruc:        Joi.string().max(20).allow('',null).optional(),
+  contacto:       Joi.string().max(100).allow('',null).optional(),
+  telefono:       Joi.string().max(20).allow('',null).optional(),
+  email:          Joi.string().email().allow('',null).optional(),
+  direccion:      Joi.string().allow('',null).optional(),
   activo:         Joi.boolean().default(true),
 });
 

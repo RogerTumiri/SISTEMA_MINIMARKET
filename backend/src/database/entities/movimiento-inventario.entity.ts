@@ -37,6 +37,12 @@ export class MovimientoInventario {
   @Column({ name: 'referencia_id', nullable: true })
   referencia_id?: string;
 
+  @Column({ type: 'uuid', nullable: true })
+  venta_id?: string;
+
+  @Column({ type: 'uuid', nullable: true })
+  compra_id?: string;
+
   @Column({ name: 'referencia_tipo', length: 20, nullable: true })
   referencia_tipo?: string;
 

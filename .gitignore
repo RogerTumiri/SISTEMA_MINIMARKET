@@ -1,5 +1,7 @@
 # BACKEND (Node)
 backend/node_modules/
+backend/dist/
+backend/audit-anchor-*.json
 backend/.env
 backend/*.txt
 backend/err.log
@@ -17,7 +19,9 @@ frontend/.idea/
 
 # IA (Python)
 ia_service/venv/
+ia_service/.venv/
 ia_service/__pycache__/
+**/__pycache__/
 ia_service/.env
 
 # GENERAL
@@ -31,3 +35,5 @@ ia_service/.env
 # IDE
 .vscode/
 .idea/
+.runtime/
+frontend/android/app/src/lan/res/xml/network_security_config.xml

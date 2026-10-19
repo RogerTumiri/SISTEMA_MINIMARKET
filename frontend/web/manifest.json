@@ -1,12 +1,14 @@
 {
-    "name": "minimarket_flutter",
-    "short_name": "minimarket_flutter",
-    "start_url": ".",
+    "id": "/",
+    "name": "MiniMarket Pro",
+    "short_name": "MiniMarket",
+    "lang": "es",
+    "scope": "/",
+    "start_url": "/",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#F5F7FB",
+    "theme_color": "#2A55C4",
+    "description": "Ventas, inventario y gestión de tu negocio desde un solo lugar.",
     "prefer_related_applications": false,
     "icons": [
         {

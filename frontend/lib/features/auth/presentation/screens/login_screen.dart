@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../providers/auth_provider.dart';
 import '../../models/auth_state.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/animated_blue_background.dart';
+import '../../../../core/widgets/install_app_button.dart';
+import '../../../../core/storage/session_storage.dart';
+import '../widgets/mfa_panel.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -26,6 +31,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _login() async {
+    if (ref.read(authProvider).isLoading) return;
     if (!_formKey.currentState!.validate()) return;
     await ref.read(authProvider.notifier).login(_userCtrl.text.trim(), _passCtrl.text);
   }
@@ -35,21 +41,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final authState = ref.watch(authProvider);
 
     ref.listen<AuthState>(authProvider, (_, next) {
+      if (next is AuthMfaRequired) _passCtrl.clear();
       if (next.isAuthenticated && mounted) {
         context.go('/dashboard');
       }
     });
 
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin:  Alignment.topLeft,
-            end:    Alignment.bottomRight,
-            colors: [Color(0xFF2A55C4), Color(0xFF3B6FF0), Color(0xFF6B9FF8)],
-            stops:  [0.0, 0.5, 1.0],
-          ),
-        ),
+      body: AnimatedBlueBackground(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
@@ -58,7 +57,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               Container(
                 width: 76, height: 76,
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: const Color(0xFAFFFFFF),
                   borderRadius: BorderRadius.circular(22),
                   boxShadow: [
                     BoxShadow(color: Colors.black.withValues(alpha: 0.18), blurRadius: 24, offset: const Offset(0, 10)),
@@ -68,7 +67,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   child: Container(
                     width: 52, height: 52,
                     decoration: BoxDecoration(
-                      color: AppColors.primary50,
+                      color: context.colors.primary50,
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: const Center(child: Text('🏪', style: TextStyle(fontSize: 28))),
@@ -91,14 +90,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               Container(
                 constraints: const BoxConstraints(maxWidth: 420),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: context.colors.surface,
                   borderRadius: BorderRadius.circular(24),
                   boxShadow: [
                     BoxShadow(color: Colors.black.withValues(alpha: 0.14), blurRadius: 40, offset: const Offset(0, 16)),
                   ],
                 ),
-                padding: const EdgeInsets.all(36),
-                child: Form(
+                padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 400 ? 24 : 36),
+                child: authState is AuthMfaRequired
+                  ? MfaPanel(state: authState)
+                  : authState is AuthRecoveryCodes
+                    ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Text('Guarda tus códigos de recuperación', style: Theme.of(context).textTheme.titleLarge),
+                        const SizedBox(height: 12),
+                        const Text('Cada código puede usarse una sola vez si pierdes tu autenticador. Guárdalos en un lugar privado: no volverán a mostrarse.'),
+                        const SizedBox(height: 16),
+                        SelectableText(authState.codes.join('\n'), textAlign: TextAlign.center),
+                        const SizedBox(height: 16),
+                        FilledButton(onPressed: () => ref.read(authProvider.notifier).confirmRecoverySaved(), child: const Text('Ya guardé mis códigos')),
+                      ])
+                    : Form(
                   key: _formKey,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -141,6 +152,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       // Usuario
                       TextFormField(
                         controller:    _userCtrl,
+                        autofillHints: const [AutofillHints.username],
                         keyboardType:  TextInputType.emailAddress,
                         textInputAction: TextInputAction.next,
                         decoration: const InputDecoration(
@@ -155,12 +167,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       TextFormField(
                         controller:     _passCtrl,
                         obscureText:    _obscure,
+                        autofillHints: const [AutofillHints.password],
                         textInputAction: TextInputAction.done,
                         onFieldSubmitted: (_) => _login(),
                         decoration: InputDecoration(
                           labelText:  'Contraseña',
                           prefixIcon: const Icon(Icons.lock_outline),
                           suffixIcon: IconButton(
+                            tooltip: _obscure ? 'Mostrar contraseña' : 'Ocultar contraseña',
                             icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility, size: 20),
                             onPressed: () => setState(() => _obscure = !_obscure),
                           ),
@@ -173,10 +187,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         alignment: Alignment.centerRight,
                         child: TextButton(
                           onPressed: () {
-                            // TODO: Implement forgot password
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Funcionalidad próximamente disponible')),
-                            );
+                            context.go('/forgot-password');
                           },
                           child: const Text('¿Olvidaste tu contraseña?'),
                         ),
@@ -207,6 +218,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
               ),
 
+              if (kIsWeb) ...[
+                const SizedBox(height: 20),
+                const InstallAppButton(light: true),
+              ],
+              if (!sessionStorage.persistent) ...[
+                const SizedBox(height: 12),
+                const SizedBox(width: 420, child: Text(
+                  'Conexión local HTTP: la sesión se cierra al recargar o cerrar esta pestaña. Úsala solo en una red de confianza.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white, fontSize: 12),
+                )),
+              ],
               const SizedBox(height: 28),
               Text(
                 '© 2026 MiniMarket · v1.0.0',

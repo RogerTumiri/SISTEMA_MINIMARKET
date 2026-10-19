@@ -1,50 +1,31 @@
 import { Request, Response, NextFunction } from 'express';
 import { verifyAccessToken } from '@config/jwt';
-import { isBlacklisted } from '@config/redis';
+import { IdentityDataSource as AppDataSource } from '@database/data-source';
 import { AppError } from '@shared/utils/AppError';
-
+import { requestContext } from '@modules/auditoria/audit';
 export interface AuthRequest extends Request {
-  user?: {
-    id:       string;
-    username: string;
-    rol:      string;
-  };
+  user?: {id:string;username:string;rol:string;sessionId:string;empresaId:string;sucursalId:string};
 }
-
-export async function authenticate(
-  req: AuthRequest,
-  _res: Response,
-  next: NextFunction
-): Promise<void> {
+export async function sessionUser(token:string) {
+  const p=verifyAccessToken(token);
+  const [u]=await AppDataSource.query(`SELECT u.id,u.username,r.nombre AS rol,u.empresa_id,u.sucursal_id
+    FROM usuarios u JOIN roles r ON r.id=u.rol_id JOIN auth_sessions s ON s.usuario_id=u.id
+    WHERE u.id=$1 AND s.id=$2 AND u.activo AND u.mfa_enabled AND u.deleted_at IS NULL AND NOT s.revocada
+      AND s.expira_en>now() AND s.session_version=u.session_version AND u.session_version=$3`,[p.sub,p.sid,p.version]);
+  if(!u)throw new AppError('TOKEN_REVOCADO','Sesión expirada o revocada',401);
+  return {id:u.id,username:u.username,rol:u.rol,sessionId:p.sid,empresaId:u.empresa_id,sucursalId:u.sucursal_id};
+}
+export async function authenticate(req:AuthRequest,_res:Response,next:NextFunction):Promise<void> {
   try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader?.startsWith('Bearer ')) {
-      throw new AppError('TOKEN_REQUERIDO', 'Se requiere token de autenticación', 401);
-    }
-
-    const token = authHeader.split(' ')[1];
-
-    // Verificar si el token está en blacklist (logout)
-    const blacklisted = await isBlacklisted(token).catch(() => false);
-    if (blacklisted) {
-      throw new AppError('TOKEN_REVOCADO', 'El token ha sido revocado', 401);
-    }
-
-    const payload = verifyAccessToken(token);
-    req.user = {
-      id:       payload.sub,
-      username: payload.username,
-      rol:      payload.rol,
-    };
-
+    if(req.user){next();return;}
+    const header=req.headers.authorization;
+    if(!header?.startsWith('Bearer '))throw new AppError('TOKEN_REQUERIDO','Se requiere autenticación',401);
+    req.user=await sessionUser(header.slice(7));
+    const ctx=requestContext.getStore();
+    if(ctx){ctx.userId=req.user.id;ctx.companyId=req.user.empresaId;ctx.branchId=req.user.sucursalId;}
     next();
-  } catch (err: any) {
-    if (err.name === 'TokenExpiredError') {
-      next(new AppError('TOKEN_EXPIRADO', 'El token ha expirado', 401));
-    } else if (err.name === 'JsonWebTokenError') {
-      next(new AppError('TOKEN_INVALIDO', 'Token inválido', 401));
-    } else {
-      next(err);
-    }
+  }catch(err:any){
+    if(['TokenExpiredError','JsonWebTokenError','NotBeforeError'].includes(err.name))next(new AppError('TOKEN_INVALIDO','Sesión inválida o expirada',401));
+    else next(err);
   }
 }

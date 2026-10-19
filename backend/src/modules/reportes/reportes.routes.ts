@@ -1,3 +1,5 @@
+import {loadSalesReport} from './sales-report';
+import {salesReportExcel,salesReportPdf} from './report-exports';
 import { Router, Request, Response, NextFunction } from 'express';
 import { authenticate } from '@shared/middleware/authenticate.middleware';
 import { authorize } from '@shared/middleware/authorize.middleware';
@@ -16,39 +18,8 @@ router.get('/ventas', authenticate, authorize('ADMINISTRADOR'),
       const desde = req.query.desde as string || new Date(new Date().setHours(0,0,0,0)).toISOString();
       const hasta = req.query.hasta as string || new Date().toISOString();
 
-      const ventas = await AppDataSource.getRepository(Venta).createQueryBuilder('v')
-        .leftJoinAndSelect('v.items', 'i')
-        .leftJoinAndSelect('v.pagos', 'p')
-        .leftJoinAndSelect('v.usuario', 'u')
-        .where('v.created_at BETWEEN :desde AND :hasta', { desde, hasta })
-        .andWhere('v.estado = :estado', { estado: 'COMPLETADA' })
-        .orderBy('v.created_at', 'DESC')
-        .getMany();
-
-      const total_ventas  = ventas.length;
-      const monto_total   = ventas.reduce((s, v) => s + Number(v.total), 0);
-      const ticket_prom   = total_ventas > 0 ? monto_total / total_ventas : 0;
-      const total_imp     = ventas.reduce((s, v) => s + Number(v.impuesto_monto), 0);
-
-      const por_metodo: Record<string, number> = {};
-      ventas.flatMap(v => v.pagos || []).forEach(p => {
-        por_metodo[p.metodo_pago] = (por_metodo[p.metodo_pago] || 0) + Number(p.monto);
-      });
-
-      // Top productos
-      const topMap: Record<string, { nombre: string; cantidad: number; monto: number }> = {};
-      ventas.flatMap(v => v.items || []).forEach(i => {
-        if (!topMap[i.producto_id]) topMap[i.producto_id] = { nombre: i.nombre_producto, cantidad: 0, monto: 0 };
-        topMap[i.producto_id].cantidad += Number(i.cantidad);
-        topMap[i.producto_id].monto   += Number(i.subtotal);
-      });
-      const top_productos = Object.values(topMap).sort((a, b) => b.monto - a.monto).slice(0, 10);
-
-      return successResponse(res, {
-        resumen: { total_ventas, monto_total, ticket_promedio: ticket_prom, total_impuestos: total_imp, por_metodo_pago: por_metodo },
-        top_productos,
-        ventas: ventas.slice(0, 100),
-      });
+      const report = await loadSalesReport(desde,hasta);
+      return successResponse(res,{...report,ventas:report.ventas.slice(0,100)});
     } catch (e) { next(e); }
   }
 );
@@ -156,4 +127,30 @@ router.get('/caja-diaria', authenticate, authorize('ADMINISTRADOR'),
   }
 );
 
+// GET /reportes/ventas/export-excel
+router.get('/ventas/export-excel', authenticate, authorize('ADMINISTRADOR'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const desde = req.query.desde as string || new Date(new Date().setHours(0,0,0,0)).toISOString();
+      const hasta = req.query.hasta as string || new Date().toISOString();
+
+      const workbook = salesReportExcel(await loadSalesReport(desde,hasta));
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename=ventas-${new Date().toISOString().split('T')[0]}.xlsx`);
+      await workbook.xlsx.write(res);
+      res.end();
+    } catch (e) { next(e); }
+  }
+);
+
+router.get('/ventas/export-pdf', authenticate, authorize('ADMINISTRADOR'), async(req,res,next)=>{
+  try {
+    const desde=req.query.desde as string || new Date(new Date().setHours(0,0,0,0)).toISOString();
+    const hasta=req.query.hasta as string || new Date().toISOString();
+    const doc=salesReportPdf(await loadSalesReport(desde,hasta));
+    res.setHeader('Content-Type','application/pdf');
+    res.setHeader('Content-Disposition','inline; filename=reporte-ventas.pdf');
+    doc.pipe(res);doc.end();
+  } catch(e) {next(e);}
+});
 export default router;

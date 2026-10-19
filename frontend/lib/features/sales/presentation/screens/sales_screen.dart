@@ -1,160 +1,933 @@
+import '../../../../core/widgets/compact_date_picker.dart';
+import '../../../reports/presentation/widgets/sales_report_panel.dart';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:dio/dio.dart';
+import 'package:printing/printing.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/network/business_revision.dart';
 import '../../../../core/constants/api_constants.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/parsers.dart';
+import '../../../../core/utils/date_range.dart';
+import '../../../../core/utils/error_handler.dart';
+import '../../../auth/models/auth_state.dart';
+import '../../../auth/providers/auth_provider.dart';
 
-class SalesScreen extends ConsumerStatefulWidget {
-  const SalesScreen({super.key});
-  @override ConsumerState<SalesScreen> createState() => _SalesScreenState();
+// ─────────────────────────────────────────────────────────────────────────────
+// Período activo
+// ─────────────────────────────────────────────────────────────────────────────
+enum _Periodo { dia, semana, mes, anio, personalizado }
+
+extension _PeriodoExt on _Periodo {
+  DateTimeRange toRange() {
+    final now = DateTime.now();
+    switch (this) {
+      case _Periodo.dia:
+        return DateTimeRange(
+            start: DateTime(now.year, now.month, now.day), end: now);
+      case _Periodo.semana:
+        final startOfWeek = now.subtract(Duration(days: now.weekday - 1));
+        return DateTimeRange(
+            start:
+                DateTime(startOfWeek.year, startOfWeek.month, startOfWeek.day),
+            end: now);
+      case _Periodo.mes:
+        return DateTimeRange(start: DateTime(now.year, now.month, 1), end: now);
+      case _Periodo.anio:
+        return DateTimeRange(start: DateTime(now.year, 1, 1), end: now);
+      case _Periodo.personalizado:
+        return DateTimeRange(start: DateTime(now.year, now.month, 1), end: now);
+    }
+  }
 }
 
-class _SalesScreenState extends ConsumerState<SalesScreen> {
-  List<Map<String, dynamic>> _ventas = [];
-  bool _loading = true;
-  final int _page = 1;
-  int _total = 0;
-
+// ─────────────────────────────────────────────────────────────────────────────
+// SalesScreen — pantalla unificada Ventas + Reportes
+// ─────────────────────────────────────────────────────────────────────────────
+class SalesScreen extends ConsumerStatefulWidget {
+  const SalesScreen({super.key, this.reportsOnly = false});
+  final bool reportsOnly;
   @override
-  void initState() { super.initState(); _load(); }
+  ConsumerState<SalesScreen> createState() => _SalesScreenState();
+}
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
-    try {
-      final resp = await ref.read(dioProvider).get(ApiConstants.ventas, queryParameters: {'page': _page, 'limit': 25});
-      setState(() {
-        _ventas = List<Map<String, dynamic>>.from(resp.data['data'] as List);
-        _total = (resp.data['meta']['total'] as num).toInt();
-        _loading = false;
-      });
-    } catch (_) { setState(() => _loading = false); }
+class _SalesScreenState extends ConsumerState<SalesScreen>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabs;
+  bool get _isAdmin {
+    final auth = ref.read(authProvider);
+    return auth is AuthAuthenticated && auth.user.isAdmin;
   }
 
+  // Historial
+  List<Map<String, dynamic>> _ventas = [];
+  bool _loadingVentas = true;
+  int _totalVentas = 0;
+  int _historyRequest = 0;
+  int _reportRequest = 0;
+
+  // Reportes
+  Map<String, dynamic> _ventasData = {};
+  Map<String, dynamic> _ganancias = {};
+  bool _loadingReportes = false;
+
+  // Filtros compartidos
+  _Periodo _periodo = _Periodo.mes;
+  late DateTimeRange _rango;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 1, vsync: this);
+    _tabs.addListener(() {
+      if (!_tabs.indexIsChanging) setState(() {});
+    });
+    _rango = _Periodo.mes.toRange();
+    ref.listenManual(businessRevisionProvider, (_, __) => _reloadAll());
+    if (widget.reportsOnly) {
+      _loadReportes();
+    } else {
+      _loadHistorial();
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  // ── Aplicar período ────────────────────────────────────────────────────────
+  void _applyPeriodo(_Periodo p) {
+    setState(() {
+      _periodo = p;
+      _rango = p.toRange();
+    });
+    if (widget.reportsOnly) {
+      _loadReportes();
+    } else {
+      _loadHistorial();
+    }
+  }
+
+  Future<void> _pickDateRange() async {
+    final picked = await showCompactDateRangePicker(context, _rango);
+    if (picked != null) {
+      setState(() {
+        _periodo = _Periodo.personalizado;
+        _rango = picked;
+      });
+      if (widget.reportsOnly) {
+        _loadReportes();
+      } else {
+        _loadHistorial();
+      }
+    }
+  }
+
+  // ── Cargar historial ───────────────────────────────────────────────────────
+  Future<void> _loadHistorial() async {
+    final request = ++_historyRequest;
+    setState(() => _loadingVentas = true);
+    try {
+      final resp = await ref.read(dioProvider).get(
+        ApiConstants.ventas,
+        queryParameters: {
+          'page': 1,
+          'limit': 50,
+          'desde': startOfDayUtc(_rango.start),
+          'hasta': endOfDayUtc(_rango.end),
+        },
+      );
+      if (!mounted || request != _historyRequest) return;
+      setState(() {
+        _ventas = List<Map<String, dynamic>>.from(resp.data['data'] as List);
+        _totalVentas = toInt(resp.data['meta']?['total'] ?? _ventas.length);
+        _loadingVentas = false;
+      });
+    } catch (_) {
+      if (!mounted || request != _historyRequest) return;
+      setState(() => _loadingVentas = false);
+    }
+  }
+
+  // ── Cargar reportes ────────────────────────────────────────────────────────
+  Future<void> _loadReportes() async {
+    if (!_isAdmin) return;
+    final request = ++_reportRequest;
+    setState(() => _loadingReportes = true);
+    final dio = ref.read(dioProvider);
+    final desde = startOfDayUtc(_rango.start);
+    final hasta = endOfDayUtc(_rango.end);
+    try {
+      final response = await dio.get('${ApiConstants.reportes}/ventas',
+          queryParameters: {'desde': desde, 'hasta': hasta});
+      if (!mounted || request != _reportRequest) return;
+      setState(() {
+        _ventasData = (response.data['data'] as Map<String, dynamic>?) ?? {};
+        _ganancias = (_ventasData['ganancias'] as Map<String, dynamic>?) ?? {};
+        _loadingReportes = false;
+      });
+    } catch (_) {
+      if (!mounted || request != _reportRequest) return;
+      setState(() => _loadingReportes = false);
+    }
+  }
+
+  void _reloadAll() {
+    if (!mounted) return;
+    if (_periodo != _Periodo.personalizado) _rango = _periodo.toRange();
+    if (widget.reportsOnly) {
+      _loadReportes();
+    } else {
+      _loadHistorial();
+    }
+  }
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+  String _fmtDate(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+  String _rangoLabel() => '${_fmtDate(_rango.start)} — ${_fmtDate(_rango.end)}';
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // BUILD
+  // ─────────────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: Text('Historial de Ventas ($_total)'),
-        actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))],
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView.separated(
-              itemCount: _ventas.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
-              itemBuilder: (ctx, i) {
-                final v = _ventas[i];
-                final total = (v['total'] as num).toDouble();
-                final estado = v['estado'] as String;
-                final isAnulada = estado == 'ANULADA';
-                return ListTile(
-                  leading: Container(width: 42, height: 42,
-                    decoration: BoxDecoration(
-                      color: (isAnulada ? AppColors.error : AppColors.primary).withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8)),
-                    child: Icon(isAnulada ? Icons.cancel_outlined : Icons.receipt_long,
-                      color: isAnulada ? AppColors.error : AppColors.primary)),
-                  title: Text(v['numero_recibo'] as String, style: const TextStyle(fontWeight: FontWeight.w500)),
-                  subtitle: Text('${v['usuario']?['nombre_completo'] ?? '—'} · ${v['created_at']?.toString().substring(0, 16) ?? ''}'),
-                  trailing: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Text('Bs. ${total.toStringAsFixed(2)}',
-                      style: TextStyle(fontWeight: FontWeight.bold, color: isAnulada ? AppColors.textHint : AppColors.primary)),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: (isAnulada ? AppColors.error : AppColors.success).withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(12)),
-                      child: Text(estado, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold,
-                        color: isAnulada ? AppColors.error : AppColors.success))),
-                  ]),
-                  onTap: () => _showDetails(context, v),
-                );
-              }),
+      backgroundColor: context.colors.background,
+      appBar: _buildAppBar(),
+      body: Column(children: [
+        // ── Banda de tabs prominente ──────────────────────────────────────
+
+        // ── Barra de filtros de período ───────────────────────────────────
+        _PeriodBar(
+          periodo: _periodo,
+          rangoLabel: _rangoLabel(),
+          onPeriodo: _applyPeriodo,
+          onCustom: _pickDateRange,
+          onReload: _reloadAll,
+        ),
+        // ── Contenido de la tab activa ────────────────────────────────────
+        Expanded(
+          child: TabBarView(
+            controller: _tabs,
+            children: [
+              if (!widget.reportsOnly)
+                _HistorialTab(
+                  ventas: _ventas,
+                  loading: _loadingVentas,
+                  total: _totalVentas,
+                  onReload: _reloadAll,
+                ),
+              if (widget.reportsOnly && _isAdmin)
+                _ReportesTab(
+                  ventasData: _ventasData,
+                  ganancias: _ganancias,
+                  loading: _loadingReportes,
+                  desde: _rango.start,
+                  hasta: _rango.end,
+                  onReload: _reloadAll,
+                  dioRef: ref,
+                ),
+            ],
+          ),
+        ),
+      ]),
     );
   }
 
-  void _showDetails(BuildContext context, Map<String, dynamic> venta) {
-    showModalBottomSheet(context: context, isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (_) => DraggableScrollableSheet(
-        initialChildSize: 0.7, maxChildSize: 0.95, minChildSize: 0.5, expand: false,
-        builder: (_, ctrl) => _VentaDetail(venta: venta, onReload: _load, scrollCtrl: ctrl)));
+  AppBar _buildAppBar() {
+    return AppBar(
+      automaticallyImplyLeading: false,
+      backgroundColor: context.colors.surface,
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      titleSpacing: 16,
+      title: Row(children: [
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: AppColors.primary,
+            borderRadius: BorderRadius.circular(10),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.primary.withValues(alpha: 0.30),
+                blurRadius: 6,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: const Icon(Icons.receipt_long_rounded,
+              color: Colors.white, size: 20),
+        ),
+        const SizedBox(width: 12),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(widget.reportsOnly ? 'Reportes' : 'Ventas',
+                style: TextStyle(
+                  color: context.colors.textPrimary,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 17,
+                )),
+            Text(widget.reportsOnly ? 'Análisis del negocio' : 'Historial de ventas',
+                style: TextStyle(
+                  color: context.colors.textHint,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w400,
+                )),
+          ],
+        ),
+      ]),
+      bottom: PreferredSize(
+        preferredSize: Size.fromHeight(1),
+        child: Divider(height: 1, color: context.colors.border),
+      ),
+    );
   }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// _TabStrip — Selector de tab muy visible con fondo azul y texto grande
+// ─────────────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
+// _PeriodBar — Filtros de período en franja blanca debajo de los tabs
+// ─────────────────────────────────────────────────────────────────────────────
+class _PeriodBar extends StatelessWidget {
+  final _Periodo periodo;
+  final String rangoLabel;
+  final void Function(_Periodo) onPeriodo;
+  final VoidCallback onCustom;
+  final VoidCallback onReload;
+  const _PeriodBar({
+    required this.periodo,
+    required this.rangoLabel,
+    required this.onPeriodo,
+    required this.onCustom,
+    required this.onReload,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.sizeOf(context).width < 700) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Row(children: [
+          Expanded(
+              child: DropdownButtonFormField<_Periodo>(
+            borderRadius: BorderRadius.circular(18),
+            initialValue: periodo,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Período'),
+            items: const [
+              DropdownMenuItem(value: _Periodo.dia, child: Text('Hoy')),
+              DropdownMenuItem(
+                  value: _Periodo.semana, child: Text('Esta semana')),
+              DropdownMenuItem(value: _Periodo.mes, child: Text('Este mes')),
+              DropdownMenuItem(value: _Periodo.anio, child: Text('Este año')),
+              DropdownMenuItem(
+                  value: _Periodo.personalizado, child: Text('Elegir fechas')),
+            ],
+            onChanged: (value) {
+              if (value == _Periodo.personalizado) {
+                onCustom();
+              } else if (value != null) {
+                onPeriodo(value);
+              }
+            },
+          )),
+          IconButton(
+              onPressed: onCustom,
+              tooltip: 'Elegir fechas: $rangoLabel',
+              icon: const Icon(Icons.date_range)),
+          IconButton(
+              onPressed: onReload,
+              tooltip: 'Actualizar',
+              icon: const Icon(Icons.refresh)),
+        ]),
+      );
+    }
+    return Container(
+      color: context.colors.surface,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Row(children: [
+        _chip(context, 'Día', _Periodo.dia),
+        const SizedBox(width: 6),
+        _chip(context, 'Semana', _Periodo.semana),
+        const SizedBox(width: 6),
+        _chip(context, 'Mes', _Periodo.mes),
+        const SizedBox(width: 6),
+        _chip(context, 'Año', _Periodo.anio),
+        const Spacer(),
+        // Personalizado
+        GestureDetector(
+          onTap: onCustom,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: periodo == _Periodo.personalizado
+                  ? context.colors.primary50
+                  : context.colors.background,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: periodo == _Periodo.personalizado
+                    ? AppColors.primary
+                    : context.colors.border,
+              ),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.date_range_rounded,
+                  size: 13,
+                  color: periodo == _Periodo.personalizado
+                      ? AppColors.primary
+                      : context.colors.textHint),
+              const SizedBox(width: 4),
+              Text(
+                  periodo == _Periodo.personalizado
+                      ? rangoLabel
+                      : 'Personalizado',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: periodo == _Periodo.personalizado
+                        ? FontWeight.w700
+                        : FontWeight.w400,
+                    color: periodo == _Periodo.personalizado
+                        ? AppColors.primary
+                        : context.colors.textHint,
+                  )),
+            ]),
+          ),
+        ),
+        const SizedBox(width: 6),
+        IconButton(
+          icon: const Icon(Icons.refresh_rounded, size: 18),
+          color: context.colors.textSecondary,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          onPressed: onReload,
+          tooltip: 'Actualizar',
+        ),
+      ]),
+    );
+  }
+
+  Widget _chip(BuildContext context, String label, _Periodo p) {
+    final active = periodo == p;
+    return GestureDetector(
+      onTap: () => onPeriodo(p),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        decoration: BoxDecoration(
+          color: active ? AppColors.primary : context.colors.background,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: active ? AppColors.primary : context.colors.border,
+          ),
+        ),
+        child: Text(label,
+            style: TextStyle(
+              color: active ? Colors.white : context.colors.textSecondary,
+              fontSize: 12,
+              fontWeight: active ? FontWeight.w700 : FontWeight.w400,
+            )),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TAB 1 — Historial de Ventas
+// ─────────────────────────────────────────────────────────────────────────────
+class _HistorialTab extends ConsumerWidget {
+  final List<Map<String, dynamic>> ventas;
+  final bool loading;
+  final int total;
+  final VoidCallback onReload;
+
+  const _HistorialTab({
+    required this.ventas,
+    required this.loading,
+    required this.total,
+    required this.onReload,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (loading) return const Center(child: CircularProgressIndicator());
+
+    if (ventas.isEmpty) return _emptyState(context);
+
+    return Column(children: [
+      // Barra de resumen rápido
+      Container(
+        color: context.colors.surface,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Row(children: [
+          Icon(Icons.info_outline,
+              size: 14, color: context.colors.textSecondary),
+          const SizedBox(width: 6),
+          Text('$total ventas en el período seleccionado',
+              style:
+                  TextStyle(color: context.colors.textSecondary, fontSize: 12)),
+          const Spacer(),
+          Text(
+            'Total: Bs. ${fmtMoney(ventas.fold<double>(0, (s, v) => s + toDouble(v['total'])))}',
+            style: const TextStyle(
+                color: AppColors.primary,
+                fontWeight: FontWeight.w700,
+                fontSize: 13),
+          ),
+        ]),
+      ),
+      const Divider(height: 1),
+      Expanded(
+        child: ListView.separated(
+          itemCount: ventas.length,
+          separatorBuilder: (_, __) => const Divider(height: 1, indent: 72),
+          itemBuilder: (ctx, i) =>
+              _VentaTile(venta: ventas[i], onReload: onReload),
+        ),
+      ),
+    ]);
+  }
+
+  Widget _emptyState(BuildContext context) => Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.receipt_long_outlined,
+              size: 64, color: context.colors.textHint.withValues(alpha: 0.5)),
+          const SizedBox(height: 12),
+          Text('Sin ventas en este período',
+              style:
+                  TextStyle(color: context.colors.textSecondary, fontSize: 15)),
+          const SizedBox(height: 6),
+          Text('Cambia el filtro de fecha para ver más resultados',
+              style: TextStyle(color: context.colors.textHint, fontSize: 12)),
+        ]),
+      );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Tile individual de venta
+// ─────────────────────────────────────────────────────────────────────────────
+class _VentaTile extends ConsumerWidget {
+  final Map<String, dynamic> venta;
+  final VoidCallback onReload;
+  const _VentaTile({required this.venta, required this.onReload});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final total = toDouble(venta['total']);
+    final estado = venta['estado'] as String;
+    final isAnulada = estado == 'ANULADA';
+    final color = isAnulada ? AppColors.error : AppColors.primary;
+    final fecha = venta['created_at']?.toString().substring(0, 16) ?? '';
+
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      leading: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Icon(
+          isAnulada ? Icons.cancel_outlined : Icons.receipt_long,
+          color: color,
+          size: 22,
+        ),
+      ),
+      title: Text(
+        venta['numero_recibo'] as String,
+        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+      ),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: Text(
+          '${venta['usuario']?['nombre_completo'] ?? '—'}  ·  $fecha',
+          style: TextStyle(fontSize: 12, color: context.colors.textSecondary),
+        ),
+      ),
+      trailing: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Text(
+          'Bs. ${total.toStringAsFixed(2)}',
+          style: TextStyle(
+              fontWeight: FontWeight.bold, color: color, fontSize: 14),
+        ),
+        const SizedBox(height: 4),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(estado,
+              style: TextStyle(
+                  fontSize: 9,
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                  letterSpacing: 0.5)),
+        ),
+      ]),
+      onTap: () => _showDetails(context, ref),
+    );
+  }
+
+  void _showDetails(BuildContext context, WidgetRef ref) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => DraggableScrollableSheet(
+        initialChildSize: 0.7,
+        maxChildSize: 0.95,
+        minChildSize: 0.45,
+        expand: false,
+        builder: (_, ctrl) => Container(
+          decoration: BoxDecoration(
+            color: context.colors.surface,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child:
+              _VentaDetail(venta: venta, onReload: onReload, scrollCtrl: ctrl),
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Detalle de una venta (bottom sheet)
+// ─────────────────────────────────────────────────────────────────────────────
 class _VentaDetail extends ConsumerWidget {
   final Map<String, dynamic> venta;
   final VoidCallback onReload;
   final ScrollController scrollCtrl;
-  const _VentaDetail({required this.venta, required this.onReload, required this.scrollCtrl});
+  const _VentaDetail(
+      {required this.venta, required this.onReload, required this.scrollCtrl});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final items = venta['items'] as List? ?? [];
     final pagos = venta['pagos'] as List? ?? [];
     final estado = venta['estado'] as String;
-    return ListView(controller: scrollCtrl, padding: const EdgeInsets.all(20), children: [
-      Row(children: [
-        Text('Detalle Venta', style: Theme.of(context).textTheme.headlineSmall),
-        const Spacer(),
-        if (estado == 'COMPLETADA') TextButton.icon(
-          icon: const Icon(Icons.cancel, color: AppColors.error),
-          label: const Text('Anular', style: TextStyle(color: AppColors.error)),
-          onPressed: () => _anular(context, ref)),
-        if (estado == 'COMPLETADA') TextButton.icon(
-          icon: const Icon(Icons.picture_as_pdf), label: const Text('Recibo'), onPressed: () {}),
-      ]),
-      const SizedBox(height: 16),
-      _row('Recibo:', venta['numero_recibo']),
-      _row('Vendedor:', venta['usuario']?['nombre_completo'] ?? '—'),
-      _row('Fecha:', venta['created_at']?.toString().substring(0, 19) ?? ''),
-      _row('Estado:', estado),
-      const Divider(),
-      ...items.map((i) {
-        final item = i as Map<String, dynamic>;
-        return ListTile(dense: true,
-          title: Text(item['nombre_producto'] as String),
-          subtitle: Text('${item['cantidad']} x Bs. ${(item['precio_unitario'] as num).toStringAsFixed(2)}'),
-          trailing: Text('Bs. ${(item['subtotal'] as num).toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w600)));
-      }),
-      const Divider(),
-      _row('Subtotal:', 'Bs. ${(venta['subtotal'] as num).toStringAsFixed(2)}'),
-      _row('Impuesto:', 'Bs. ${(venta['impuesto_monto'] as num).toStringAsFixed(2)}'),
-      _row('TOTAL:', 'Bs. ${(venta['total'] as num).toStringAsFixed(2)}', bold: true),
-      const Divider(),
-      ...pagos.map((p) {
-        final pago = p as Map<String, dynamic>;
-        return _row(pago['metodo_pago'] as String, 'Bs. ${(pago['monto'] as num).toStringAsFixed(2)}');
-      }),
-    ]);
+    final isComp = estado == 'COMPLETADA';
+
+    return ListView(
+      controller: scrollCtrl,
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+      children: [
+        // Handle
+        Center(
+            child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                    color: context.colors.border,
+                    borderRadius: BorderRadius.circular(2)))),
+        const SizedBox(height: 16),
+
+        // Header
+        Row(children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(Icons.receipt_long,
+                color: AppColors.primary, size: 22),
+          ),
+          const SizedBox(width: 12),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Detalle de Venta',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w700)),
+            Text(venta['numero_recibo'] as String,
+                style: TextStyle(
+                    color: context.colors.textSecondary, fontSize: 13)),
+          ]),
+          const Spacer(),
+          // Acciones: Anular + Recibo PDF
+          if (isComp) ...[
+            _ActionBtn(
+              icon: Icons.picture_as_pdf,
+              label: 'Recibo',
+              color: AppColors.primary,
+              onTap: () => _exportReciboPDF(context, ref),
+            ),
+            const SizedBox(width: 8),
+            _ActionBtn(
+              icon: Icons.cancel_outlined,
+              label: 'Anular',
+              color: AppColors.error,
+              onTap: () => _anular(context, ref),
+            ),
+          ],
+        ]),
+        const SizedBox(height: 20),
+
+        // Info general
+        _SectionCard(children: [
+          _Row('Vendedor', venta['usuario']?['nombre_completo'] ?? '—'),
+          _Row('Fecha', venta['created_at']?.toString().substring(0, 19) ?? ''),
+          _Row('Estado', estado),
+          if (venta['motivo_anulacion'] != null)
+            _Row('Motivo anulación', venta['motivo_anulacion'].toString(),
+                valueColor: AppColors.error),
+        ]),
+        const SizedBox(height: 12),
+
+        // Productos
+        const _SectionTitle('Productos'),
+        const SizedBox(height: 6),
+        _SectionCard(children: [
+          ...items.map((i) {
+            final item = i as Map<String, dynamic>;
+            final cantidad = toDouble(item['cantidad']);
+            final cantStr = cantidad == cantidad.roundToDouble()
+                ? cantidad.toInt().toString()
+                : cantidad.toStringAsFixed(2);
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(children: [
+                Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                      Text(item['nombre_producto'] as String,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w500, fontSize: 13)),
+                      Text(
+                          '$cantStr × Bs. ${fmtMoney(item['precio_unitario'])}',
+                          style: TextStyle(
+                              color: context.colors.textSecondary,
+                              fontSize: 12)),
+                    ])),
+                Text('Bs. ${fmtMoney(item['subtotal'])}',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w600, fontSize: 13)),
+              ]),
+            );
+          }),
+        ]),
+        const SizedBox(height: 12),
+
+        // Totales
+        _SectionCard(children: [
+          _Row('Subtotal', 'Bs. ${fmtMoney(venta['subtotal'])}'),
+          if (toDouble(venta['descuento_monto']) > 0)
+            _Row('Descuento', '− Bs. ${fmtMoney(venta['descuento_monto'])}',
+                valueColor: AppColors.accentGreen),
+          if (toDouble(venta['impuesto_monto']) > 0)
+            _Row('Impuestos', 'Bs. ${fmtMoney(venta['impuesto_monto'])}'),
+          const Divider(height: 16),
+          _Row('TOTAL', 'Bs. ${fmtMoney(venta['total'])}',
+              labelStyle:
+                  const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+              valueColor: AppColors.primary,
+              valueBold: true,
+              valueFontSize: 15),
+        ]),
+        const SizedBox(height: 12),
+
+        // Pagos
+        if (pagos.isNotEmpty) ...[
+          const _SectionTitle('Método de Pago'),
+          const SizedBox(height: 6),
+          _SectionCard(
+              children: pagos.map((p) {
+            final pago = p as Map<String, dynamic>;
+            return _Row(pago['metodo_pago'] as String,
+                'Bs. ${fmtMoney(pago['monto'])}');
+          }).toList()),
+        ],
+      ],
+    );
   }
 
-  Widget _row(String label, String value, {bool bold = false}) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 4),
-    child: Row(children: [
-      Text(label, style: const TextStyle(color: AppColors.textSecondary)),
-      const Spacer(),
-      Text(value, style: TextStyle(fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-          fontSize: bold ? 16 : null, color: bold ? AppColors.primary : null)),
-    ]));
+  Future<void> _exportReciboPDF(BuildContext context, WidgetRef ref) async {
+    try {
+      final response = await ref.read(dioProvider).get<List<int>>(
+            '${ApiConstants.ventas}/${venta['id']}/recibo',
+            queryParameters: {'format': 'pdf'},
+            options: Options(responseType: ResponseType.bytes),
+          );
+      final bytes = Uint8List.fromList(response.data!);
+      await Printing.layoutPdf(
+          onLayout: (_) async => bytes,
+          name: 'recibo-${venta['numero_recibo']}.pdf',
+          dynamicLayout: false);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(friendlyError(e)), backgroundColor: AppColors.error));
+      }
+    }
+  }
 
   Future<void> _anular(BuildContext context, WidgetRef ref) async {
     final ctrl = TextEditingController();
-    final motivo = await showDialog<String>(context: context, builder: (_) => AlertDialog(
-      title: const Text('Anular Venta'),
-      content: TextField(controller: ctrl, decoration: const InputDecoration(labelText: 'Motivo')),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
-        ElevatedButton(onPressed: () => Navigator.pop(context, ctrl.text),
-          style: ElevatedButton.styleFrom(backgroundColor: AppColors.error), child: const Text('Anular')),
-      ]));
+    final motivo = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Anular Venta'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+              labelText: 'Motivo de anulación', border: OutlineInputBorder()),
+          maxLines: 2,
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancelar')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, ctrl.text),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+            child: const Text('Anular'),
+          ),
+        ],
+      ),
+    );
     if (motivo != null && motivo.length >= 5) {
       try {
-        await ref.read(dioProvider).post('${ApiConstants.ventas}/${venta['id']}/anular', data: {'motivo': motivo});
-        if (context.mounted) { Navigator.pop(context); onReload(); }
-      } catch (_) {}
+        await ref.read(dioProvider).post(
+          '${ApiConstants.ventas}/${venta['id']}/anular',
+          data: {'motivo': motivo},
+        );
+        if (context.mounted) {
+          Navigator.pop(context);
+          onReload();
+        }
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(friendlyError(e)),
+              backgroundColor: AppColors.error));
+        }
+      }
     }
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TAB 2 — Reportes de Ventas
+// ─────────────────────────────────────────────────────────────────────────────
+class _ReportesTab extends StatelessWidget {
+  final Map<String, dynamic> ventasData, ganancias;
+  final bool loading;
+  final DateTime desde, hasta;
+  final VoidCallback onReload;
+  final WidgetRef dioRef;
+  const _ReportesTab(
+      {required this.ventasData,
+      required this.ganancias,
+      required this.loading,
+      required this.desde,
+      required this.hasta,
+      required this.onReload,
+      required this.dioRef});
+  @override
+  Widget build(BuildContext context) => SalesReportPanel(
+      data: ventasData,
+      profits: ganancias,
+      desde: desde,
+      hasta: hasta,
+      loading: loading);
+}
+
+class _ActionBtn extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+  const _ActionBtn(
+      {required this.icon,
+      required this.label,
+      required this.color,
+      required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+        icon: Icon(icon, size: 15, color: color),
+        label: Text(label, style: TextStyle(fontSize: 12, color: color)),
+        style: OutlinedButton.styleFrom(
+          side: BorderSide(color: color.withValues(alpha: 0.5)),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          minimumSize: Size.zero,
+        ),
+        onPressed: onTap,
+      );
+}
+
+class _SectionTitle extends StatelessWidget {
+  final String text;
+  const _SectionTitle(this.text);
+  @override
+  Widget build(BuildContext context) => Text(text,
+      style: TextStyle(
+          fontWeight: FontWeight.w700,
+          fontSize: 14,
+          color: context.colors.textPrimary));
+}
+
+class _SectionCard extends StatelessWidget {
+  final List<Widget> children;
+  const _SectionCard({required this.children});
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: context.colors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: context.colors.border),
+        ),
+        child: Column(children: children),
+      );
+}
+
+class _Row extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color? valueColor;
+  final bool valueBold;
+  final double? valueFontSize;
+  final TextStyle? labelStyle;
+
+  const _Row(
+    this.label,
+    this.value, {
+    this.valueColor,
+    this.valueBold = false,
+    this.valueFontSize,
+    this.labelStyle,
+  });
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(children: [
+          Text(label,
+              style: labelStyle ??
+                  TextStyle(color: context.colors.textSecondary, fontSize: 13)),
+          const Spacer(),
+          Text(value,
+              style: TextStyle(
+                color: valueColor ?? context.colors.textPrimary,
+                fontWeight: valueBold ? FontWeight.w700 : FontWeight.w500,
+                fontSize: valueFontSize ?? 13,
+              )),
+        ]),
+      );
 }

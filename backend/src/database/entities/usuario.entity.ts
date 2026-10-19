@@ -25,7 +25,7 @@ export class Usuario {
   @Column({ length: 50, unique: true })
   username!: string;
 
-  @Column({ length: 255 })
+  @Column({ length: 255, select: false })
   password_hash!: string;
 
   @Column({ default: true })
@@ -40,7 +40,7 @@ export class Usuario {
   @Column({ type: 'timestamptz', nullable: true })
   bloqueado_hasta?: Date;
 
-  @Column({ length: 255, nullable: true })
+  @Column({ length: 255, nullable: true, select: false })
   reset_token?: string;
 
   @Column({ type: 'timestamptz', nullable: true })

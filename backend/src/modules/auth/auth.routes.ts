@@ -29,10 +29,11 @@ const loginLimiter = rateLimit({
  *     tags: [Auth]
  */
 router.post('/login',           loginLimiter,   ctrl.login);
+router.post('/mfa/verify',      loginLimiter,   ctrl.verifyMfa);
 router.post('/logout',          authenticate,   ctrl.logout);
-router.post('/refresh',                         ctrl.refresh);
-router.post('/forgot-password',                 ctrl.forgotPassword);
-router.post('/reset-password',                  ctrl.resetPassword);
+router.post('/refresh',         loginLimiter,   ctrl.refresh);
+router.post('/forgot-password', loginLimiter,   ctrl.forgotPassword);
+router.post('/reset-password',  loginLimiter,   ctrl.resetPassword);
 router.get('/me',               authenticate,   ctrl.me);
 router.patch('/change-password', authenticate,  ctrl.changePassword);
 

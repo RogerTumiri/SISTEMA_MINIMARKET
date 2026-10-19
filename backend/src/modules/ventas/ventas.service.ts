@@ -5,9 +5,10 @@ import { Pago } from '@database/entities/pago.entity';
 import { Producto } from '@database/entities/producto.entity';
 import { MovimientoInventario } from '@database/entities/movimiento-inventario.entity';
 import { Caja } from '@database/entities/caja.entity';
-import { ConfiguracionNegocio } from '@database/entities/configuracion-negocio.entity';
 import { AppError } from '@shared/utils/AppError';
 import { IsNull } from 'typeorm';
+import { requestContext } from '@modules/auditoria/audit';
+import { randomUUID } from 'crypto';
 
 interface ItemCarrito {
   producto_id: string;
@@ -26,7 +27,6 @@ export class VentasService {
   private ventaRepo = AppDataSource.getRepository(Venta);
   private productoRepo = AppDataSource.getRepository(Producto);
   private cajaRepo = AppDataSource.getRepository(Caja);
-  private configRepo = AppDataSource.getRepository(ConfiguracionNegocio);
 
   async crearVenta(
     items: ItemCarrito[],
@@ -43,18 +43,20 @@ export class VentasService {
       throw new AppError('CAJA_CERRADA', 'Debe abrir la caja antes de registrar ventas', 400);
     }
 
-    // Leer %IVA de configuración
-    const configIva = await this.configRepo.findOne({ where: { clave: 'porcentaje_iva' } });
-    const pctIva = parseFloat(configIva?.valor || '0');
-
     return AppDataSource.transaction(async (manager) => {
+      const lockedCaja = await manager.findOne(Caja, {where:{id:caja.id,estado:'ABIERTA'},loadEagerRelations:false, lock:{mode:'pessimistic_write'}});
+      if (!lockedCaja) throw new AppError('CAJA_CERRADA','La caja ya fue cerrada',409);
+      const enabled = await manager.query('SELECT metodo FROM metodos_pago_habilitados');
+      if (pagos.some(p => !enabled.some((e:any) => e.metodo === p.metodo_pago))) throw new AppError('PAGO_INVALIDO','Método de pago deshabilitado',400);
       let subtotalVenta = 0;
       let impuestoVenta = 0;
       const ventaItems: VentaItem[] = [];
+      const ventaId = randomUUID();
 
-      for (const item of items) {
+      for (const item of [...items].sort((a,b)=>a.producto_id.localeCompare(b.producto_id))) {
         const producto = await manager.findOne(Producto, {
           where: { id: item.producto_id, activo: true, deleted_at: IsNull() as any },
+          loadEagerRelations:false, lock: { mode: 'pessimistic_write' },
         });
         if (!producto) {
           throw new AppError('PRODUCTO_NO_ENCONTRADO', `Producto ${item.producto_id} no encontrado`, 404);
@@ -68,25 +70,23 @@ export class VentasService {
         }
 
         const descItem     = item.descuento_item || 0;
+        if (descItem > Number(producto.precio_venta)) throw new AppError('DESCUENTO_INVALIDO','El descuento supera el precio',400);
         const precioFinal  = Number(producto.precio_venta) - descItem;
         const subtotalItem = precioFinal * item.cantidad;
-        const impuestoItem = producto.aplica_impuesto
-          ? subtotalItem * (Number(producto.porcentaje_impuesto) / 100)
-          : subtotalItem * (pctIva / 100);
+        // El precio publicado es el importe final: no se añade ningún impuesto.
+        const impuestoItem = 0;
 
         subtotalVenta += subtotalItem;
         impuestoVenta += impuestoItem;
 
         // Descontar stock
         const stockAnterior = Number(producto.stock_actual);
-        await manager.update(Producto, producto.id, {
-          stock_actual: stockAnterior - item.cantidad,
-        });
 
         // Registrar movimiento kardex
         const mov = manager.create(MovimientoInventario, {
           producto_id:     producto.id,
           usuario_id:      userId,
+          venta_id:        ventaId,
           tipo_movimiento: 'VENTA',
           cantidad_cambio: -item.cantidad,
           stock_anterior:  stockAnterior,
@@ -112,13 +112,20 @@ export class VentasService {
       }
 
       const descuentoMonto = descuentoGlobal > 0 ? subtotalVenta * (descuentoGlobal / 100) : 0;
-      const totalVenta = subtotalVenta - descuentoMonto + impuestoVenta;
+      const totalVenta = Math.round((subtotalVenta - descuentoMonto + impuestoVenta)*100)/100;
+      const totalPagado = Math.round(pagos.reduce((s,p)=>s+p.monto,0)*100)/100;
+      const vuelto = Math.round((totalPagado-totalVenta)*100)/100;
+      const efectivo = pagos.filter(p=>p.metodo_pago==='EFECTIVO').reduce((s,p)=>s+p.monto,0);
+      if (vuelto < 0 || vuelto > efectivo) throw new AppError('PAGO_INVALIDO','Pago insuficiente o excedente no efectivo',400);
+      let pendienteVuelto = vuelto;
+      const pagosNetos = pagos.map(p=>{const resta=p.metodo_pago==='EFECTIVO'?Math.min(p.monto,pendienteVuelto):0;pendienteVuelto-=resta;return {...p,monto:Math.round((p.monto-resta)*100)/100};});
 
       // Generar número de recibo
-      const count = await manager.count(Venta);
-      const numeroRecibo = `REC-${new Date().getFullYear()}-${String(count + 1).padStart(5, '0')}`;
+      const [sequence] = await manager.query("SELECT nextval('recibo_secuencia') AS value");
+      const numeroRecibo = `REC-${new Date().getFullYear()}-${String(sequence.value).padStart(5, '0')}`;
 
       const venta = manager.create(Venta, {
+        id:              ventaId,
         caja_id:         caja.id,
         usuario_id:      userId,
         numero_recibo:   numeroRecibo,
@@ -128,7 +135,7 @@ export class VentasService {
         total:           totalVenta,
         observaciones,
         items: ventaItems,
-        pagos: pagos.map(p => ({
+        pagos: pagosNetos.filter(p=>p.monto>0).map(p => ({
           metodo_pago: p.metodo_pago,
           monto:       p.monto,
           referencia:  p.referencia,
@@ -138,8 +145,6 @@ export class VentasService {
       const saved = await manager.save(Venta, venta);
 
       // Calcular vuelto (efectivo)
-      const pagoEfectivo = pagos.find(p => p.metodo_pago === 'EFECTIVO');
-      const vuelto = pagoEfectivo ? Math.max(0, pagoEfectivo.monto - totalVenta) : 0;
 
       return { ...saved, vuelto };
     });
@@ -167,6 +172,11 @@ export class VentasService {
       relations: ['usuario', 'caja', 'items', 'pagos'],
     });
     if (!v) throw new AppError('VENTA_NO_ENCONTRADA', 'Venta no encontrada', 404);
+    const ctx=requestContext.getStore();
+    if(ctx?.userId){
+      const [user]=await AppDataSource.query('SELECT r.nombre FROM usuarios u JOIN roles r ON r.id=u.rol_id WHERE u.id=$1',[ctx.userId]);
+      if(user?.nombre==='VENDEDOR' && v.usuario_id!==ctx.userId)throw new AppError('SIN_PERMISOS','Sólo puedes consultar tus ventas',403);
+    }
     return v;
   }
 
@@ -177,19 +187,19 @@ export class VentasService {
     }
 
     return AppDataSource.transaction(async (manager) => {
+      const locked = await manager.findOne(Venta,{where:{id},loadEagerRelations:false, lock:{mode:'pessimistic_write'}});
+      if(!locked || locked.estado==='ANULADA')throw new AppError('VENTA_YA_ANULADA','La venta ya está anulada',409);
       // Restaurar stock de cada ítem
       for (const item of venta.items) {
-        const producto = await manager.findOne(Producto, { where: { id: item.producto_id } });
+        const producto = await manager.findOne(Producto, { where: { id: item.producto_id }, loadEagerRelations:false, lock:{mode:'pessimistic_write'} });
         if (producto) {
           const stockAnterior = Number(producto.stock_actual);
-          await manager.update(Producto, producto.id, {
-            stock_actual: stockAnterior + Number(item.cantidad),
-          });
           await manager.save(MovimientoInventario, manager.create(MovimientoInventario, {
             producto_id:      producto.id,
             usuario_id:       adminId,
             tipo_movimiento:  'DEVOLUCION',
             referencia_id:    venta.id,
+            venta_id:         venta.id,
             referencia_tipo:  'VENTA',
             cantidad_cambio:  Number(item.cantidad),
             stock_anterior:   stockAnterior,

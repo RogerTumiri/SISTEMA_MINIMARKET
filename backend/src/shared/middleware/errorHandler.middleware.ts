@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { AppError } from '@shared/utils/AppError';
 import { logger } from '@shared/utils/logger';
+import { requestContext } from '@modules/auditoria/audit';
 
 export function errorHandler(
   err: any,
@@ -8,7 +9,7 @@ export function errorHandler(
   res: Response,
   _next: NextFunction
 ): void {
-  const requestId = req.headers['x-request-id'] as string;
+  const requestId = requestContext.getStore()?.requestId;
 
   if (err instanceof AppError) {
     logger.warn(`[${err.code}] ${err.message}`, {
@@ -45,7 +46,8 @@ export function errorHandler(
   }
 
   // Error desconocido
-  logger.error('Error interno del servidor', { err, path: req.path, requestId });
+  // TypeORM errors can include SQL parameters with credentials; do not serialize them.
+  logger.error('Error interno del servidor', { code: err.code, name: err.name, path: req.path, requestId });
   res.status(500).json({
     success: false,
     error: {

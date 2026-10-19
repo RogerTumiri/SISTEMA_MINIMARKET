@@ -1,0 +1,71 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+const source = fs.readFileSync(path.join(__dirname, '../web/install.js'), 'utf8');
+
+function browser({ secure = true, installed = false, host = 'minimarket.example', ios = false, android = false, release = null } = {}) {
+  const events = {}, elements = {};
+  const dialog = { open: false, setAttribute() {}, addEventListener() {},
+    showModal() { this.open = true; }, close() { this.open = false; },
+    querySelector(selector) {
+      return elements[selector] ??= { hidden: false, textContent: '', setAttribute(key,value){this[key]=value;}, addEventListener(type, callback) { this[type] = callback; } };
+    },
+  };
+  const window = { isSecureContext: secure, matchMedia: () => ({ matches: installed }),
+    addEventListener: (type, callback) => events[type] = callback };
+  vm.runInNewContext(source, { window, navigator: { userAgent: ios ? 'iPhone' : android ? 'Android Chrome' : 'Chrome', platform: '' },
+    location: { hostname: host, origin: `https://${host}` },
+    document: { createElement: () => dialog, body: { appendChild() {} } },
+    fetch: async () => ({ok:true,json:async()=>({android:release})}),
+  });
+  window.miniMarketShowInstall();
+  return { events, elements, dialog };
+}
+
+test('install button is offered only with a browser prompt and is consumed once', async () => {
+  const b = browser();
+  assert.equal(b.elements['[data-install]'].hidden, true);
+  let prompts = 0;
+  b.events.beforeinstallprompt({ preventDefault() {}, prompt: async () => prompts++, userChoice: Promise.resolve({ outcome: 'dismissed' }) });
+  assert.equal(b.elements['[data-install]'].hidden, false);
+  await b.elements['[data-install]'].click();
+  await b.elements['[data-install]'].click();
+  assert.equal(prompts, 1);
+  assert.equal(b.elements['[data-install]'].hidden, true);
+});
+
+test('HTTP Android offers truthful shortcut guidance without a fake install prompt', () => {
+  const b=browser({secure:false,android:true});
+  assert.equal(b.elements['[data-install]'].hidden,true);
+  assert.equal(b.elements['[data-instructions]'].hidden,false);
+  assert.match(b.elements['[data-steps]'].textContent,/Crear acceso directo/);
+  assert.equal(b.elements['[data-apk]'].hidden,true);
+});
+
+test('APK download is enabled only for a published release and is hidden on iPhone', async () => {
+  const release={url:'/downloads/minimarket.apk',bytes:1048576,sha256:'a'.repeat(64),serverUrl:'http://192.168.9.154:8080'};
+  const b=browser({secure:false,android:true,release});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(b.elements['[data-apk]'].hidden,false);
+  assert.equal(b.elements['[data-apk]'].href,'/downloads/minimarket.apk');
+  assert.match(b.elements['[data-apk-note]'].textContent,/1.0 MB/);
+  const ios=browser({ios:true,release});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(ios.elements['[data-apk]'].hidden,true);
+  const malicious=browser({release:{...release,url:'https://unrelated.invalid/file.apk'}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(malicious.elements['[data-apk]'].hidden,true);
+});
+test('installed event prevents offering another installation', () => {
+  const b = browser();
+  b.events.appinstalled();
+  assert.match(b.elements['[data-status]'].textContent, /ya está instalada/);
+  assert.equal(b.elements['[data-install]'].hidden, true);
+});
+test('iPhone instructions, insecure context and localhost sharing are explicit', () => {
+  assert.match(browser({ ios: true }).elements['[data-status]'].textContent, /Compartir/);
+  assert.match(browser({ secure: false }).elements['[data-status]'].textContent, /HTTPS/);
+  assert.equal(browser({ host: 'localhost' }).elements['[data-url]'].hidden, true);
+});

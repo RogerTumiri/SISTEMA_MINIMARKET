@@ -1,44 +1,21 @@
-import jwt, { SignOptions } from 'jsonwebtoken';
-
-interface TokenPayload {
-  sub:      string;   // usuario_id
-  username: string;
-  rol:      string;   // 'ADMINISTRADOR' | 'VENDEDOR'
-  iat?:     number;
-  exp?:     number;
+import jwt from 'jsonwebtoken';
+export interface TokenPayload {
+  sub: string; username: string; rol: string; sid: string; version: number; iat?: number; exp?: number;
 }
-
-const JWT_SECRET         = process.env.JWT_SECRET!;
-const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET!;
-const JWT_EXPIRES_IN     = process.env.JWT_EXPIRES_IN || '8h';
-const JWT_REFRESH_EXPIRES_IN = process.env.JWT_REFRESH_EXPIRES_IN || '7d';
-
+function secret(): string {
+  const value = process.env.JWT_SECRET || '';
+  if (value.length < 32) throw new Error('JWT_SECRET debe tener al menos 32 caracteres aleatorios');
+  return value;
+}
 export function signAccessToken(payload: Omit<TokenPayload, 'iat' | 'exp'>): string {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN } as SignOptions);
+  return jwt.sign(payload, secret(), { expiresIn: '15m', algorithm: 'HS256', issuer: 'minimarket', audience: 'minimarket-app' });
 }
-
-export function signRefreshToken(payload: Omit<TokenPayload, 'iat' | 'exp'>): string {
-  return jwt.sign(payload, JWT_REFRESH_SECRET, { expiresIn: JWT_REFRESH_EXPIRES_IN } as SignOptions);
-}
-
 export function verifyAccessToken(token: string): TokenPayload {
-  return jwt.verify(token, JWT_SECRET) as TokenPayload;
+  const payload = jwt.verify(token, secret(), {algorithms: ['HS256'], issuer: 'minimarket', audience: 'minimarket-app'}) as TokenPayload;
+  if (!payload.sid || !Number.isInteger(payload.version)) throw new jwt.JsonWebTokenError('Sesión inválida');
+  return payload;
 }
-
-export function verifyRefreshToken(token: string): TokenPayload {
-  return jwt.verify(token, JWT_REFRESH_SECRET) as TokenPayload;
-}
-
-export function decodeToken(token: string): TokenPayload | null {
-  try {
-    return jwt.decode(token) as TokenPayload;
-  } catch {
-    return null;
-  }
-}
-
 export function getTokenExpirationSeconds(token: string): number {
-  const decoded = decodeToken(token);
-  if (!decoded?.exp) return 0;
-  return Math.max(0, decoded.exp - Math.floor(Date.now() / 1000));
+  const decoded = jwt.decode(token) as TokenPayload | null;
+  return Math.max(0, (decoded?.exp || 0) - Math.floor(Date.now()/1000));
 }

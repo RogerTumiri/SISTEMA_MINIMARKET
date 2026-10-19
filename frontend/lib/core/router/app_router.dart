@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
+import '../../features/auth/presentation/screens/password_recovery_screen.dart';
 import '../../features/auth/providers/auth_provider.dart';
+import '../../features/auth/models/auth_state.dart';
+import '../../features/audit/presentation/screens/audit_screen.dart';
+import '../../features/purchases/presentation/screens/purchases_screen.dart';
 import '../../features/dashboard/presentation/screens/dashboard_screen.dart';
 import '../../features/pos/presentation/screens/pos_screen.dart';
 import '../../features/products/presentation/screens/products_screen.dart';
@@ -10,53 +14,111 @@ import '../../features/products/presentation/screens/product_form_screen.dart';
 import '../../features/inventory/presentation/screens/inventory_screen.dart';
 import '../../features/sales/presentation/screens/sales_screen.dart';
 import '../../features/users/presentation/screens/users_screen.dart';
-import '../../features/reports/presentation/screens/reports_screen.dart';
+// ReportsScreen merged into SalesScreen — import removed
 import '../../features/ai/presentation/screens/ai_screen.dart';
 import '../../features/settings/presentation/screens/settings_screen.dart';
 import '../layout/main_layout.dart';
+import '../navigation/app_modules.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
-  final authState = ref.watch(authProvider);
-  return GoRouter(
+  final refresh = ValueNotifier<int>(0);
+  ref.listen(authProvider, (_, next) => refresh.value++);
+  final router = GoRouter(
+    refreshListenable: refresh,
     initialLocation: '/login',
     redirect: (context, state) {
-      final isLoggedIn   = authState.isAuthenticated;
-      final isLoginPage  = state.matchedLocation == '/login';
-      if (!isLoggedIn && !isLoginPage) return '/login';
-      if (isLoggedIn  && isLoginPage) return '/dashboard';
+      final authState = ref.read(authProvider);
+      final isAuditor = authState is AuthAuthenticated &&
+          authState.user.rol == 'AUDITOR_GENERAL';
+      if (isAuditor && state.matchedLocation != '/auditoria') {
+        return '/auditoria';
+      }
+      if (authState.isAuthenticated &&
+          !isAuditor &&
+          state.matchedLocation == '/auditoria') {
+        return '/dashboard';
+      }
+      final isLoggedIn = authState.isAuthenticated;
+      final isLoginPage = state.matchedLocation == '/login';
+      final isRecoveryPage = ['/forgot-password', '/reset-password']
+          .contains(state.matchedLocation);
+      if (!isLoggedIn && !isLoginPage && !isRecoveryPage) return '/login';
+      if (isLoggedIn && isLoginPage) return '/dashboard';
+      if (authState is AuthAuthenticated &&
+          !isRecoveryPage &&
+          !canOpenRoute(authState.user.rol, state.uri.path)) {
+        return '/dashboard';
+      }
       return null;
     },
     routes: [
       GoRoute(
+          path: '/forgot-password',
+          builder: (_, __) => const PasswordRecoveryScreen()),
+      GoRoute(
+          path: '/reset-password',
+          builder: (_, state) => PasswordRecoveryScreen(
+              reset: true,
+              token: state.uri.queryParameters['token'],
+              userId: state.uri.queryParameters['id'])),
+      GoRoute(path: '/auditoria', builder: (_, __) => const AuditScreen()),
+      GoRoute(
         path: '/login',
         name: 'login',
-        builder: (context, state) => const LoginScreen(),
+        pageBuilder: (context, state) =>
+            NoTransitionPage(key: state.pageKey, child: const LoginScreen()),
       ),
-      ShellRoute(
-        builder: (context, state, child) => MainLayout(child: child),
-        routes: [
-          GoRoute(path: '/dashboard', name: 'dashboard', builder: (_, __) => const DashboardScreen()),
-          GoRoute(path: '/pos',       name: 'pos',       builder: (_, __) => const PosScreen()),
-          GoRoute(path: '/products',  name: 'products',  builder: (_, __) => const ProductsScreen(), routes: [
-            GoRoute(
-              path: 'new',
-              name: 'product-new',
-              builder: (_, __) => const ProductFormScreen(),
-            ),
-            GoRoute(
-              path: ':id/edit',
-              name: 'product-edit',
-              builder: (_, state) => ProductFormScreen(productId: state.pathParameters['id']),
-            ),
-          ]),
-          GoRoute(path: '/inventory', name: 'inventory', builder: (_, __) => const InventoryScreen()),
-          GoRoute(path: '/sales',     name: 'sales',     builder: (_, __) => const SalesScreen()),
-          GoRoute(path: '/users',     name: 'users',     builder: (_, __) => const UsersScreen()),
-          GoRoute(path: '/reports',   name: 'reports',   builder: (_, __) => const ReportsScreen()),
-          GoRoute(path: '/ai',        name: 'ai',        builder: (_, __) => const AiScreen()),
-          GoRoute(path: '/settings',  name: 'settings',  builder: (_, __) => const SettingsScreen()),
+      // Cada módulo se crea al visitarlo por primera vez. IndexedStack conserva
+      // carrito, filtros y desplazamiento sin reconstruirlos al cambiar de pestaña.
+      StatefulShellRoute.indexedStack(
+        pageBuilder: (context, state, shell) => NoTransitionPage(
+            key: state.pageKey,
+            child: MainLayout(
+                child: shell,
+                onNavigate: (route) {
+                  final index =
+                      appModules.indexWhere((module) => module.route == route);
+                  if (index >= 0) shell.goBranch(index);
+                })),
+        branches: [
+          for (final module in appModules)
+            StatefulShellBranch(routes: [
+              GoRoute(
+                  path: module.route,
+                  name: module.route.substring(1),
+                  pageBuilder: (_, state) => NoTransitionPage(
+                      key: state.pageKey,
+                      child: switch (module.route) {
+                        '/dashboard' => const DashboardScreen(),
+                        '/pos' => const PosScreen(),
+                        '/products' => const ProductsScreen(),
+                        '/sales' => const SalesScreen(),
+                        '/reports' => const SalesScreen(reportsOnly: true),
+                        '/inventory' => const InventoryScreen(),
+                        '/purchases' => const PurchasesScreen(),
+                        '/ai' => const AiScreen(),
+                        '/users' => const UsersScreen(),
+                        _ => const SettingsScreen(),
+                      }),
+                  routes: module.route == '/products'
+                      ? [
+                          GoRoute(
+                            path: 'new',
+                            name: 'product-new',
+                            builder: (_, __) => const ProductFormScreen(),
+                          ),
+                          GoRoute(
+                            path: ':id/edit',
+                            name: 'product-edit',
+                            builder: (_, state) => ProductFormScreen(
+                                productId: state.pathParameters['id']),
+                          ),
+                        ]
+                      : []),
+            ]),
         ],
       ),
+
     ],
     errorBuilder: (context, state) => Scaffold(
       body: Center(
@@ -72,4 +134,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ),
   );
+  ref.onDispose(() {
+    router.dispose();
+    refresh.dispose();
+  });
+  return router;
 });

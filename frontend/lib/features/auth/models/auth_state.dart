@@ -25,3 +25,16 @@ final class AuthError extends AuthState {
   final String message;
   AuthError(this.message);
 }
+
+final class AuthMfaRequired extends AuthState {
+  const AuthMfaRequired({required this.challengeToken, this.otpauthUri, this.error, this.busy = false});
+  final String challengeToken;
+  final String? otpauthUri;
+  final String? error;
+  final bool busy;
+}
+
+final class AuthRecoveryCodes extends AuthState {
+  const AuthRecoveryCodes(this.codes);
+  final List<String> codes;
+}

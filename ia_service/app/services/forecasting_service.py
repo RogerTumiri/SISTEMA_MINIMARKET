@@ -68,6 +68,17 @@ def fill_missing_dates(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def demand_mape(y_true, y_pred) -> float:
+    """Error porcentual con piso de una unidad para días sin ventas.
+
+    La demanda se cuenta en unidades; dividir por 1e-8 cuando y=0 convierte
+    errores pequeños en porcentajes enormes y distorsiona la comparación.
+    """
+    actual = np.asarray(y_true, dtype=float)
+    predicted = np.asarray(y_pred, dtype=float)
+    return float(np.mean(np.abs(actual - predicted) / np.maximum(np.abs(actual), 1.0)) * 100)
+
+
 def prophet_forecast(df: pd.DataFrame, horizons: list) -> dict:
     """Predicción con Prophet."""
     if not PROPHET_AVAILABLE:
@@ -96,7 +107,7 @@ def prophet_forecast(df: pd.DataFrame, horizons: list) -> dict:
     hist_pred = forecast.head(len(df))['yhat'].values
     y_true = df['y'].values
     mae  = float(np.mean(np.abs(y_true - hist_pred)))
-    mape = float(np.mean(np.abs((y_true - hist_pred) / (y_true + 1e-8))) * 100)
+    mape = demand_mape(y_true, hist_pred)
     rmse = float(np.sqrt(np.mean((y_true - hist_pred) ** 2)))
     confianza = max(0, min(100, 100 - mape))
 
@@ -129,7 +140,7 @@ def arima_forecast(df: pd.DataFrame, horizons: list) -> dict:
     fitted = result.fittedvalues
     y_true = ts[1:]  # ARIMA diferenciado pierde primer punto
     mae  = float(np.mean(np.abs(y_true - fitted[1:])))
-    mape = float(np.mean(np.abs((y_true - fitted[1:]) / (y_true + 1e-8))) * 100)
+    mape = demand_mape(y_true, fitted[1:])
     rmse = float(np.sqrt(np.mean((y_true - fitted[1:]) ** 2)))
     confianza = max(0, min(100, 100 - mape))
 
@@ -159,7 +170,7 @@ def moving_average_forecast(df: pd.DataFrame, horizons: list) -> dict:
         y_true = df['y'].tail(7).values
         y_pred = np.full(len(y_true), recent)
         mae = float(np.mean(np.abs(y_true - y_pred)))
-        mape = float(np.mean(np.abs((y_true - y_pred) / (y_true + 1e-8))) * 100)
+        mape = demand_mape(y_true, y_pred)
         rmse = float(np.sqrt(np.mean((y_true - y_pred) ** 2)))
     else:
         mae, mape, rmse = 0.0, 0.0, 0.0

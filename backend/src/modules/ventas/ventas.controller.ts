@@ -1,8 +1,10 @@
+import { crearReciboPdf } from './recibo';
 import { Request, Response, NextFunction } from 'express';
 import { VentasService } from './ventas.service';
 import { AuthRequest } from '@shared/middleware/authenticate.middleware';
 import { successResponse, AppError } from '@shared/utils/AppError';
 import Joi from 'joi';
+import {emitToBranch} from '@shared/websocket/socket.server';
 
 const svc = new VentasService();
 
@@ -39,12 +41,12 @@ export class VentasController {
       // Emit WebSocket event
       const io = req.app.get('io');
       if (io) {
-        io.emit('venta.nueva', {
+        res.once('finish',()=>{if(res.statusCode>=400)return;void emitToBranch(io,req.user!.empresaId+':'+req.user!.sucursalId,'venta.nueva', {
           venta_id:   venta.id,
           total:      venta.total,
           vendedor:   req.user!.username,
           timestamp:  venta.created_at,
-        });
+        }).catch(()=>{});});
       }
 
       return successResponse(res, venta, 'Venta registrada exitosamente', 201);
@@ -92,39 +94,10 @@ export class VentasController {
         return successResponse(res, venta);
       }
 
-      // PDF generation
-      const PDFDocument = require('pdfkit');
-      const doc = new PDFDocument({ size: [226, 700], margin: 10 }); // 80mm wide
+      const doc = crearReciboPdf(venta);
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `inline; filename=recibo-${venta.numero_recibo}.pdf`);
       doc.pipe(res);
-
-      doc.fontSize(10).font('Helvetica-Bold').text('MI MINIMARKET', { align: 'center' });
-      doc.fontSize(8).font('Helvetica')
-        .text('Av. Siempre Viva 742', { align: 'center' })
-        .text(`Recibo: ${venta.numero_recibo}`, { align: 'center' })
-        .text(`Fecha: ${new Date(venta.created_at).toLocaleString('es-BO')}`, { align: 'center' });
-
-      doc.moveDown(0.5).dash(1, { space: 2 }).moveTo(doc.x, doc.y).lineTo(220, doc.y).stroke().undash();
-      doc.fontSize(8).font('Helvetica');
-
-      for (const item of venta.items) {
-        doc.text(`${item.nombre_producto}`)
-           .text(`  ${item.cantidad} x Bs.${Number(item.precio_unitario).toFixed(2)} = Bs.${Number(item.subtotal).toFixed(2)}`);
-      }
-
-      doc.moveDown(0.5).dash(1, { space: 2 }).moveTo(doc.x, doc.y).lineTo(220, doc.y).stroke().undash();
-      doc.text(`Subtotal: Bs. ${Number(venta.subtotal).toFixed(2)}`);
-      if (Number(venta.descuento_monto) > 0) {
-        doc.text(`Descuento: -Bs. ${Number(venta.descuento_monto).toFixed(2)}`);
-      }
-      doc.text(`Impuesto: Bs. ${Number(venta.impuesto_monto).toFixed(2)}`);
-      doc.font('Helvetica-Bold').text(`TOTAL: Bs. ${Number(venta.total).toFixed(2)}`);
-      doc.font('Helvetica');
-      for (const pago of venta.pagos) {
-        doc.text(`${pago.metodo_pago}: Bs. ${Number(pago.monto).toFixed(2)}`);
-      }
-      doc.moveDown().text('¡Gracias por su compra!', { align: 'center' });
       doc.end();
     } catch (err) { next(err); }
   };

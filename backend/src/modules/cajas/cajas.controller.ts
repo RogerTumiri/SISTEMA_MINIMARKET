@@ -1,3 +1,4 @@
+import {emitToBranch} from '@shared/websocket/socket.server';
 import { Request, Response, NextFunction } from 'express';
 import { CajasService } from './cajas.service';
 import { AuthRequest } from '@shared/middleware/authenticate.middleware';
@@ -17,7 +18,7 @@ export class CajasController {
 
       const caja = await svc.abrir(req.user!.id, value.monto_apertura, value.observaciones);
       const io   = req.app.get('io');
-      if (io) io.emit('caja.apertura', { caja_id: caja.id, vendedor: req.user!.username, monto_apertura: caja.monto_apertura, timestamp: caja.hora_apertura });
+      if (io) res.once('finish',()=>{if(res.statusCode>=400)return;void emitToBranch(io,req.user!.empresaId+':'+req.user!.sucursalId,'caja.apertura',{caja_id:caja.id,vendedor:req.user!.username,monto_apertura:caja.monto_apertura,timestamp:caja.hora_apertura}).catch(()=>{});});
       return successResponse(res, caja, 'Caja abierta', 201);
     } catch (err) { next(err); }
   };
@@ -32,7 +33,7 @@ export class CajasController {
 
       const result = await svc.cerrar(req.user!.id, value.monto_cierre, value.observaciones);
       const io = req.app.get('io');
-      if (io) io.emit('caja.cierre', { caja_id: result.caja.id, vendedor: req.user!.username });
+      if (io) res.once('finish',()=>{if(res.statusCode>=400)return;void emitToBranch(io,req.user!.empresaId+':'+req.user!.sucursalId,'caja.cierre',{caja_id:result.caja.id,vendedor:req.user!.username}).catch(()=>{});});
       return successResponse(res, result, 'Caja cerrada');
     } catch (err) { next(err); }
   };

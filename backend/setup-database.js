@@ -1,118 +1,30 @@
-// ============================================================
-// Script de configuración inicial de la base de datos
-// Ejecutar: node setup-database.js
-// ============================================================
-const { Client } = require('pg');
-const bcrypt = require('bcrypt');
-
-const DB_CONFIG = {
-  host: 'localhost',
-  port: 5432,
-  user: 'postgres',
-  password: 'tumiri',
-  database: 'postgres', // conectar a db por defecto primero
-};
-
-async function setup() {
-  console.log('🚀 Configurando base de datos MiniMarket...\n');
-
-  // 1. Crear base de datos si no existe
-  const adminClient = new Client(DB_CONFIG);
-  await adminClient.connect();
-
-  const dbExists = await adminClient.query(
-    "SELECT 1 FROM pg_database WHERE datname = 'minimarket_db'"
-  );
-
-  if (dbExists.rows.length === 0) {
-    console.log('📦 Creando base de datos minimarket_db...');
-    await adminClient.query('CREATE DATABASE minimarket_db');
-    console.log('   ✅ Base de datos creada');
-  } else {
-    console.log('   ✅ Base de datos minimarket_db ya existe');
+require('dotenv').config();
+require('ts-node/register');
+const {hashPassword}=require('./src/shared/security/password');
+const {Client}=require('pg');
+const fs=require('fs');
+const path=require('path');
+const {spawnSync}=require('child_process');
+async function setup(){
+ const url=process.env.DATABASE_ADMIN_URL;
+ if(!url)throw new Error('Configure DATABASE_ADMIN_URL con la conexión de migración. No use la cuenta de ejecución.');
+ const c=new Client({connectionString:url});await c.connect();
+ try{
+  const {rows}=await c.query("SELECT to_regclass('public.roles') AS table_name");
+  if(!rows[0].table_name){
+   await c.query('BEGIN');
+   try{await c.query(fs.readFileSync(path.join(__dirname,'src/database/migrations/001_initial_schema.sql'),'utf8'));await c.query('COMMIT');}
+   catch(e){await c.query('ROLLBACK');throw e;}
   }
-  await adminClient.end();
-
-  // 2. Conectar a minimarket_db y verificar esquema
-  const appClient = new Client({ ...DB_CONFIG, database: 'minimarket_db' });
-  await appClient.connect();
-
-  // Habilitar extensiones
-  await appClient.query('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"');
-  await appClient.query('CREATE EXTENSION IF NOT EXISTS "pgcrypto"');
-
-  // Verificar si la tabla roles existe (indicador de si el schema fue aplicado)
-  const tablesExist = await appClient.query(
-    "SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='roles'"
-  );
-
-  if (tablesExist.rows.length === 0) {
-    console.log('📋 Aplicando esquema inicial...');
-    const fs = require('fs');
-    const path = require('path');
-    const sqlPath = path.join(__dirname, 'src/database/migrations/001_initial_schema.sql');
-
-    if (fs.existsSync(sqlPath)) {
-      const sql = fs.readFileSync(sqlPath, 'utf8');
-      await appClient.query(sql);
-      console.log('   ✅ Esquema aplicado correctamente');
-    } else {
-      console.log('   ⚠️  Archivo SQL no encontrado:', sqlPath);
-    }
-  } else {
-    console.log('   ✅ Esquema ya existe en la base de datos');
-  }
-
-  // 3. Verificar usuario admin
-  console.log('\n👤 Verificando usuario administrador...');
-  const adminUser = await appClient.query(
-    "SELECT id, username, password_hash, intentos_fallidos, bloqueado_hasta FROM usuarios WHERE username = 'admin'"
-  );
-
-  const correctHash = await bcrypt.hash('Admin123!', 12);
-
-  if (adminUser.rows.length === 0) {
-    console.log('   Creando usuario admin...');
-    // Obtener rol admin
-    const rolResult = await appClient.query(
-      "SELECT id FROM roles WHERE nombre = 'ADMINISTRADOR' LIMIT 1"
-    );
-    if (rolResult.rows.length > 0) {
-      await appClient.query(
-        `INSERT INTO usuarios (rol_id, nombre_completo, email, username, password_hash)
-         VALUES ($1, 'Administrador del Sistema', 'admin@minimarket.com', 'admin', $2)`,
-        [rolResult.rows[0].id, correctHash]
-      );
-      console.log('   ✅ Usuario admin creado');
-    }
-  } else {
-    // Actualizar password y quitar bloqueos
-    await appClient.query(
-      `UPDATE usuarios 
-       SET password_hash = $1,
-           intentos_fallidos = 0,
-           bloqueado_hasta = NULL,
-           activo = TRUE
-       WHERE username = 'admin'`,
-      [correctHash]
-    );
-    console.log('   ✅ Password del admin actualizado y bloqueos removidos');
-  }
-
-  await appClient.end();
-
-  console.log('\n================================================================');
-  console.log('  ✅ Configuración completada exitosamente!');
-  console.log('================================================================');
-  console.log('\n  CREDENCIALES DE ACCESO:');
-  console.log('  Usuario:   admin');
-  console.log('  Password:  Admin123!');
-  console.log('  Email:     admin@minimarket.com');
-  console.log('\n================================================================\n');
+  const result=spawnSync(process.execPath,[path.join(__dirname,'scripts/migrate.js')],{stdio:'inherit',env:process.env});
+  if(result.status!==0)throw new Error('No se pudieron aplicar las migraciones');
+  const existing=await c.query("SELECT u.id FROM usuarios u JOIN roles r ON r.id=u.rol_id WHERE r.nombre='ADMINISTRADOR' LIMIT 1");
+  if(existing.rowCount){console.log('Administrador existente conservado; no se cambia su contraseña ni bloqueo.');return;}
+  const password=process.env.ADMIN_INITIAL_PASSWORD,email=process.env.ADMIN_INITIAL_EMAIL;
+  if(!password||password.length<12||!email)throw new Error('Configure ADMIN_INITIAL_PASSWORD (12+ caracteres) y ADMIN_INITIAL_EMAIL para el primer administrador.');
+  await c.query("INSERT INTO usuarios(rol_id,nombre_completo,email,username,password_hash,empresa_id,sucursal_id) SELECT id,'Administrador del Sistema',$1,$2,$3,'00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002' FROM roles WHERE nombre='ADMINISTRADOR'",
+   [email,process.env.ADMIN_INITIAL_USERNAME||'admin',await hashPassword(password)]);
+  console.log('Administrador creado. Vincule su autenticador al ingresar.');
+ }finally{await c.end();}
 }
-
-setup().catch(err => {
-  console.error('\n❌ Error durante la configuración:', err.message);
-  console.error(err);
-  process.exit(1);
-});
+setup().catch(e=>{console.error(e.code||e.message);process.exitCode=1;});

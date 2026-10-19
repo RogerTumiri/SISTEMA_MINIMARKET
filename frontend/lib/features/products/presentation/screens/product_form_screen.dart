@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/constants/api_constants.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/barcode_scanner_screen.dart';
 
 class ProductFormScreen extends ConsumerStatefulWidget {
   final String? productId;
@@ -28,7 +29,6 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   int? _unidadId;
   bool _loading = false;
   bool _isEdit = false;
-  bool _aplImp = false;
 
   @override
   void initState() {
@@ -61,7 +61,6 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     _stockMinCtrl.text = p['stock_minimo'].toString();
     _catId = (p['categoria']?['id'] as num?)?.toInt();
     _unidadId = (p['unidad_medida']?['id'] as num?)?.toInt();
-    _aplImp = p['aplica_impuesto'] as bool? ?? false;
     setState(() {});
   }
 
@@ -76,11 +75,12 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
         'descripcion': _descripCtrl.text.trim().isEmpty ? null : _descripCtrl.text.trim(),
         'precio_venta': double.parse(_precioVentaCtrl.text),
         'precio_compra': double.parse(_precioCompraCtrl.text),
-        'stock_actual': double.parse(_stockActualCtrl.text),
+        if (!_isEdit) 'stock_actual': 0,
         'stock_minimo': double.parse(_stockMinCtrl.text),
         'unidad_medida_id': _unidadId,
         if (_catId != null) 'categoria_id': _catId,
-        'aplica_impuesto': _aplImp,
+        'aplica_impuesto': false,
+        'porcentaje_impuesto': 0,
       };
       if (_isEdit) { await dio.put('${ApiConstants.productos}/${widget.productId}', data: body); }
       else { await dio.post(ApiConstants.productos, data: body); }
@@ -117,7 +117,11 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
             TextFormField(controller: _nombreCtrl, decoration: const InputDecoration(labelText: 'Nombre *'),
               validator: (v) => v!.isEmpty ? 'Requerido' : null),
             const SizedBox(height: 12),
-            TextFormField(controller: _barcodeCtrl, decoration: const InputDecoration(labelText: 'Código de barras', prefixIcon: Icon(Icons.barcode_reader))),
+            TextFormField(controller: _barcodeCtrl, decoration: InputDecoration(labelText: 'Código de barras', prefixIcon: const Icon(Icons.barcode_reader),
+              suffixIcon: IconButton(tooltip: 'Escanear con cámara', icon: const Icon(Icons.camera_alt_outlined), onPressed: () async {
+                final code = await scanProductBarcode(context, ref);
+                if (mounted && code != null) _barcodeCtrl.text = code;
+              }))),
             const SizedBox(height: 12),
             TextFormField(controller: _descripCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Descripción')),
             const SizedBox(height: 24),
@@ -138,7 +142,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
             Text('Stock', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 16),
             Row(children: [
-              Expanded(child: TextFormField(controller: _stockActualCtrl,
+              Expanded(child: TextFormField(controller: _stockActualCtrl, readOnly:true,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(labelText: 'Stock Actual'))),
               const SizedBox(width: 16),
@@ -147,31 +151,27 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                 decoration: const InputDecoration(labelText: 'Stock Mínimo'))),
             ]),
             const SizedBox(height: 24),
+            const Text('El producto es la ficha del catálogo. Registra sus existencias y fechas de vencimiento por lote en Compras. Para diferencias del conteo físico usa Inventario.'),
+            const SizedBox(height:16),
             Text('Clasificación', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 16),
             if (_unidades.isNotEmpty)
-              DropdownButtonFormField<int>(
-                initialValue: _unidadId,
+              DropdownButtonFormField<int>(borderRadius: BorderRadius.circular(18),
+initialValue: _unidadId,
                 decoration: const InputDecoration(labelText: 'Unidad de Medida *'),
                 items: _unidades.map((u) => DropdownMenuItem(value: (u['id'] as num).toInt(), child: Text('${u['nombre']} (${u['simbolo']})'))).toList(),
                 onChanged: (v) => setState(() => _unidadId = v),
                 validator: (v) => v == null ? 'Requerido' : null),
             const SizedBox(height: 12),
             if (_categorias.isNotEmpty)
-              DropdownButtonFormField<int>(
-                initialValue: _catId,
+              DropdownButtonFormField<int>(borderRadius: BorderRadius.circular(18),
+initialValue: _catId,
                 decoration: const InputDecoration(labelText: 'Categoría'),
                 isExpanded: true,
                 items: [const DropdownMenuItem(value: null, child: Text('Sin categoría')),
                   ..._categorias.map((c) => DropdownMenuItem(value: (c['id'] as num).toInt(), child: Text(c['nombre'] as String)))],
                 onChanged: (v) => setState(() => _catId = v)),
             const SizedBox(height: 12),
-            SwitchListTile(
-              title: const Text('Aplica Impuesto'),
-              value: _aplImp,
-              onChanged: (v) => setState(() => _aplImp = v),
-              activeThumbColor: AppColors.primary,
-            ),
             const SizedBox(height: 32),
           ])))),
       ),

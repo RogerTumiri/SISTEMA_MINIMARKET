@@ -2,6 +2,11 @@
 
 Sistema integral para la gestión de un minimarket, desarrollado con **Flutter** (frontend), **Node.js + Express + TypeScript** (backend) y **PostgreSQL** (base de datos).
 
+**Ejecución local preparada:** abra `iniciar-sistema.bat` y entre en http://localhost:8080.
+Consulte [EJECUCION_LOCAL.md](docs/EJECUCION_LOCAL.md) para las cuentas, el QR de primer acceso y la instalación reproducible.
+
+**Actualización de seguridad y login:** consulte [MEJORAS_SEGURIDAD.md](MEJORAS_SEGURIDAD.md) para migrar, configurar cuentas de privilegios mínimos, activar el trabajador de auditoría y probar el acceso con QR/TOTP. El análisis de normalización está en [docs/NORMALIZACION.md](docs/NORMALIZACION.md).
+
 ---
 
 ##  Descripción del Proyecto
@@ -97,7 +102,7 @@ MiniMarket Pro es un sistema diseñado para administrar las operaciones diarias 
 
 Antes de ejecutar el proyecto, asegúrese de tener instalado:
 
-1. **Node.js** v18 o superior — [Descargar](https://nodejs.org/)
+1. **Node.js** v24.7 o superior (Argon2 nativo) — [Descargar](https://nodejs.org/)
 2. **PostgreSQL** 15 o superior — [Descargar](https://www.postgresql.org/download/)
 3. **Flutter SDK** 3.3+ — [Descargar](https://docs.flutter.dev/get-started/install)
 4. **Git** — [Descargar](https://git-scm.com/)
@@ -121,33 +126,25 @@ Asegúrese de que PostgreSQL esté corriendo en `localhost:5432` con el usuario 
 # Copiar el archivo de ejemplo
 copy .env.example backend\.env
 ```
-Edite `backend\.env` y configure la contraseña de su PostgreSQL en `DB_PASSWORD`.
+Complete las conexiones y claves siguiendo [MEJORAS_SEGURIDAD.md](MEJORAS_SEGURIDAD.md). `DB_PASSWORD` corresponde a la cuenta comercial limitada; las migraciones usan `DATABASE_ADMIN_URL`. Se necesita una segunda base para auditoría.
 
 ### Paso 4: Ejecutar el script de inicio (Windows)
 ```bash
 # Doble clic en iniciar-sistema.bat o ejecutar desde terminal:
 iniciar-sistema.bat
 ```
-Este script automáticamente:
-- Instala las dependencias del backend (`npm install`)
-- Crea la base de datos y aplica el esquema
-- Crea el usuario administrador
-- Inicia el servidor backend en el puerto 3001
+Este script inicia el entorno local completo descrito en [EJECUCION_LOCAL.md](docs/EJECUCION_LOCAL.md): bases Docker, API, auditoría, IA y frontend en el puerto 8080. El primer aprovisionamiento es explícito; el arranque nunca restablece contraseñas existentes.
 
 ### Paso 5: Iniciar el Frontend
-En otra terminal:
+El lanzador anterior ya sirve el frontend compilado. Para desarrollar con recarga, puede usar otro puerto en otra terminal:
 ```bash
 cd frontend
 flutter pub get
-flutter run -d chrome
+flutter run -d chrome --web-port 8081
 ```
 
-###  Credenciales de Acceso
-| Campo | Valor |
-|-------|-------|
-| **Usuario** | `admin` |
-| **Contraseña** | `Admin123!` |
-| **Email** | `admin@minimarket.com` |
+### Credenciales de acceso
+No hay contraseña predeterminada. La primera instalación usa `ADMIN_INITIAL_USERNAME`, `ADMIN_INITIAL_EMAIL` y `ADMIN_INITIAL_PASSWORD`. Después de validar esa contraseña, vincule un autenticador con el QR y guarde los códigos de recuperación. Las cuentas ya existentes conservan sus credenciales.
 
 ---
 

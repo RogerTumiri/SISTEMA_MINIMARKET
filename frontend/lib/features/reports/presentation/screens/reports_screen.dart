@@ -1,8 +1,17 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:dio/dio.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/constants/api_constants.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/parsers.dart';
+import '../../../../core/utils/date_range.dart';
+import '../../../../core/network/business_revision.dart';
+import '../../../../core/utils/error_handler.dart';
 
 class ReportsScreen extends ConsumerStatefulWidget {
   const ReportsScreen({super.key});
@@ -15,30 +24,64 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> with SingleTicker
   Map<String, dynamic> _invData = {};
   Map<String, dynamic> _ganancias = {};
   bool _loading = false;
+  int _request = 0;
   DateTime _desde = DateTime.now().copyWith(day: 1);
   DateTime _hasta = DateTime.now();
+  String _quickFilter = 'mes'; // dia, semana, mes
 
   @override
-  void initState() { super.initState(); _tabs = TabController(length: 3, vsync: this); _load(); }
+  void initState() {
+    super.initState(); _tabs = TabController(length: 3, vsync: this);
+    ref.listenManual(businessRevisionProvider, (_, __) => _load());
+    _load();
+  }
+
+  @override
+  void dispose() { _tabs.dispose(); super.dispose(); }
+
+  void _setQuickFilter(String filter) {
+    final now = DateTime.now();
+    setState(() {
+      _quickFilter = filter;
+      switch (filter) {
+        case 'dia':
+          _desde = DateTime(now.year, now.month, now.day);
+          _hasta = now;
+          break;
+        case 'semana':
+          _desde = now.subtract(Duration(days: now.weekday - 1));
+          _hasta = now;
+          break;
+        case 'mes':
+          _desde = DateTime(now.year, now.month, 1);
+          _hasta = now;
+          break;
+      }
+    });
+    _load();
+  }
 
   Future<void> _load() async {
+    if (!mounted) return;
+    final request = ++_request;
     setState(() => _loading = true);
     final dio = ref.read(dioProvider);
-    final desde = _desde.toIso8601String();
-    final hasta = _hasta.copyWith(hour: 23, minute: 59, second: 59).toIso8601String();
+    final desde = startOfDayUtc(_desde);
+    final hasta = endOfDayUtc(_hasta);
     try {
       final results = await Future.wait([
         dio.get('${ApiConstants.reportes}/ventas', queryParameters: {'desde': desde, 'hasta': hasta}),
         dio.get('${ApiConstants.reportes}/inventario'),
         dio.get('${ApiConstants.reportes}/ganancias', queryParameters: {'desde': desde, 'hasta': hasta}),
       ]);
+      if (!mounted || request != _request) return;
       setState(() {
         _ventasData = (results[0].data['data'] as Map<String, dynamic>?) ?? {};
         _invData = (results[1].data['data'] as Map<String, dynamic>?) ?? {};
         _ganancias = (results[2].data['data'] as Map<String, dynamic>?) ?? {};
         _loading = false;
       });
-    } catch (_) { setState(() => _loading = false); }
+    } catch (_) { if (mounted && request == _request) setState(() => _loading = false); }
   }
 
   @override
@@ -46,12 +89,17 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> with SingleTicker
     final resV = _ventasData['resumen'] as Map<String, dynamic>? ?? {};
     final resI = _invData['resumen'] as Map<String, dynamic>? ?? {};
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: context.colors.background,
       appBar: AppBar(
         automaticallyImplyLeading: false, title: const Text('Reportes'),
         bottom: TabBar(controller: _tabs, indicatorColor: Colors.white, labelColor: Colors.white, unselectedLabelColor: Colors.white70,
           tabs: const [Tab(text: 'Ventas'), Tab(text: 'Inventario'), Tab(text: 'Ganancias')]),
         actions: [
+          // Quick filter buttons
+          _quickBtn('Día', 'dia'),
+          _quickBtn('Semana', 'semana'),
+          _quickBtn('Mes', 'mes'),
+          const SizedBox(width: 4),
           TextButton.icon(icon: const Icon(Icons.calendar_today, color: Colors.white, size: 16),
             label: Text('${_fmtDate(_desde)} — ${_fmtDate(_hasta)}', style: const TextStyle(color: Colors.white, fontSize: 12)),
             onPressed: _pickDateRange),
@@ -62,15 +110,45 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> with SingleTicker
     );
   }
 
+  Widget _quickBtn(String label, String key) {
+    final active = _quickFilter == key;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: TextButton(
+        onPressed: () => _setQuickFilter(key),
+        style: TextButton.styleFrom(
+          backgroundColor: active ? Colors.white.withValues(alpha: 0.2) : Colors.transparent,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          minimumSize: Size.zero,
+        ),
+        child: Text(label, style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: active ? FontWeight.bold : FontWeight.normal)),
+      ),
+    );
+  }
+
   Widget _buildVentasTab(Map<String, dynamic> resumen) {
     final topProductos = _ventasData['top_productos'] as List? ?? [];
     return ListView(padding: const EdgeInsets.all(16), children: [
+      // Export buttons
+      Row(children: [
+        const Text('Reporte de Ventas', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const Spacer(),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.picture_as_pdf, size: 16, color: AppColors.error),
+          label: const Text('PDF', style: TextStyle(fontSize: 12)),
+          onPressed: () => _exportVentasPDF(resumen, topProductos)),
+        const SizedBox(width: 8),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.table_chart, size: 16, color: AppColors.accentGreen),
+          label: const Text('Excel', style: TextStyle(fontSize: 12)),
+          onPressed: _exportVentasExcel),
+      ]),
+      const SizedBox(height: 12),
       GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
         crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 1.6, children: [
         _MetricCard('Total Ventas', '${resumen['total_ventas'] ?? 0}', Icons.shopping_bag_outlined, AppColors.primary),
         _MetricCard('Monto Total', 'Bs. ${_fmt(resumen['monto_total'])}', Icons.attach_money, AppColors.secondary),
         _MetricCard('Ticket Prom.', 'Bs. ${_fmt(resumen['ticket_promedio'])}', Icons.receipt_long, AppColors.accent),
-        _MetricCard('Impuestos', 'Bs. ${_fmt(resumen['total_impuestos'])}', Icons.account_balance, AppColors.primary),
       ]),
       const SizedBox(height: 20),
       if ((resumen['por_metodo_pago'] as Map?)?.isNotEmpty == true) ...[
@@ -86,9 +164,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> with SingleTicker
         const SizedBox(height: 8),
         ...topProductos.take(10).map((p) {
           final prod = p as Map<String, dynamic>;
-          return Card(child: ListTile(title: Text(prod['nombre_producto'] as String? ?? ''),
-            subtitle: Text('${prod['total_cantidad']} unidades'),
-            trailing: Text('Bs. ${_fmt(prod['total_monto'])}', style: const TextStyle(fontWeight: FontWeight.bold))));
+          final nombre = prod['nombre_producto'] ?? prod['nombre'] ?? '';
+          final cantidad = toDouble(prod['total_cantidad'] ?? prod['cantidad']);
+          final monto = toDouble(prod['total_monto'] ?? prod['monto']);
+          return Card(child: ListTile(
+            title: Text(nombre.toString()),
+            subtitle: Text('${cantidad.toStringAsFixed(cantidad == cantidad.roundToDouble() ? 0 : 2)} unidades'),
+            trailing: Text('Bs. ${fmtMoney(monto)}', style: const TextStyle(fontWeight: FontWeight.bold))));
         }),
       ],
     ]);
@@ -136,14 +218,75 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> with SingleTicker
     ]);
   }
 
+  // ── Exportar PDF ──
+  Future<void> _exportVentasPDF(Map<String, dynamic> resumen, List topProductos) async {
+    try {
+      final pdf = pw.Document();
+      pdf.addPage(pw.MultiPage(
+        pageFormat: PdfPageFormat.letter,
+        build: (ctx) => [
+          pw.Header(level: 0, child: pw.Text('Reporte de Ventas', style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold))),
+          pw.Text('Período: ${_fmtDate(_desde)} — ${_fmtDate(_hasta)}', style: const pw.TextStyle(fontSize: 12)),
+          pw.SizedBox(height: 16),
+          pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+            pw.Text('Total Ventas: ${resumen['total_ventas'] ?? 0}'),
+            pw.Text('Monto Total: Bs. ${_fmt(resumen['monto_total'])}'),
+            pw.Text('Ticket Promedio: Bs. ${_fmt(resumen['ticket_promedio'])}'),
+          ]),
+          pw.SizedBox(height: 16),
+          if (topProductos.isNotEmpty) ...[
+            pw.Text('Top Productos', style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+            pw.SizedBox(height: 8),
+            pw.TableHelper.fromTextArray(
+              headers: ['Producto', 'Cantidad', 'Monto (Bs.)'],
+              data: topProductos.take(20).map((p) {
+                final prod = p as Map<String, dynamic>;
+                return [
+                  (prod['nombre_producto'] ?? prod['nombre'] ?? '').toString(),
+                  fmtMoney(prod['total_cantidad'] ?? prod['cantidad']),
+                  fmtMoney(prod['total_monto'] ?? prod['monto']),
+                ];
+              }).toList(),
+            ),
+          ],
+        ],
+      ));
+      await Printing.layoutPdf(onLayout: (_) => pdf.save());
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(friendlyError(e)), backgroundColor: AppColors.error));
+      }
+    }
+  }
+
+  // ── Exportar Excel (descarga desde backend) ──
+  Future<void> _exportVentasExcel() async {
+    try {
+      final dio = ref.read(dioProvider);
+      final desde = startOfDayUtc(_desde);
+      final hasta = endOfDayUtc(_hasta);
+      final resp = await dio.get('${ApiConstants.reportes}/ventas/export-excel',
+        queryParameters: {'desde': desde, 'hasta': hasta},
+        options: Options(responseType: ResponseType.bytes));
+      final bytes = Uint8List.fromList(resp.data as List<int>);
+      await Printing.sharePdf(bytes: bytes, filename: 'reporte-ventas.xlsx');
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(friendlyError(e)), backgroundColor: AppColors.error));
+      }
+    }
+  }
+
   Future<void> _pickDateRange() async {
     final picked = await showDateRangePicker(context: context, firstDate: DateTime(2024), lastDate: DateTime.now(),
       initialDateRange: DateTimeRange(start: _desde, end: _hasta));
-    if (picked != null) { setState(() { _desde = picked.start; _hasta = picked.end; }); _load(); }
+    if (picked != null) { setState(() { _desde = picked.start; _hasta = picked.end; _quickFilter = ''; }); _load(); }
   }
 
   String _fmtDate(DateTime d) => '${d.day}/${d.month}/${d.year}';
-  String _fmt(dynamic v) { if (v == null) return '0.00'; return (double.tryParse(v.toString()) ?? 0).toStringAsFixed(2); }
+  String _fmt(dynamic v) => fmtMoney(v);
 }
 
 class _MetricCard extends StatelessWidget {
@@ -154,6 +297,6 @@ class _MetricCard extends StatelessWidget {
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
       Icon(icon, color: color, size: 20), const SizedBox(height: 6),
       Text(value, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color)),
-      Text(title, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+      Text(title, style:  TextStyle(fontSize: 11, color: context.colors.textSecondary)),
     ])));
 }

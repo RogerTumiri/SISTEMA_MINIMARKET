@@ -1,218 +1,198 @@
-import { AppDataSource } from '@database/data-source';
-import { Usuario } from '@database/entities/usuario.entity';
-import { RefreshToken } from '@database/entities/refresh-token.entity';
-import {
-  signAccessToken, signRefreshToken,
-  verifyRefreshToken, getTokenExpirationSeconds
-} from '@config/jwt';
-import {
-  addToBlacklist, isBlacklisted,
-  storeRefreshToken, deleteRefreshToken
-} from '@config/redis';
+import { IdentityDataSource as AppDataSource } from '@database/data-source';
+import { EntityManager } from 'typeorm';
+import { signAccessToken } from '@config/jwt';
 import { sendPasswordResetEmail } from '@config/mailer';
 import { AppError } from '@shared/utils/AppError';
-import bcrypt from 'bcrypt';
-import { v4 as uuidv4 } from 'uuid';
+import { hashPassword, verifyPassword } from '@shared/security/password';
+import { newSecret, encryptSecret, decryptSecret, opaqueToken, tokenHash, verifyTotp, recoveryCode, recoveryHash } from '@shared/security/totp';
+import { audit, requestContext } from '@modules/auditoria/audit';
 
-const SALT_ROUNDS   = parseInt(process.env.BCRYPT_SALT_ROUNDS || '12');
-const MAX_INTENTOS  = 5;
-const BLOQUEO_MIN   = 15;
-
+const invalid = (message = 'Credenciales o código incorrectos') => new AppError('CREDENCIALES_INVALIDAS', message, 401);
+const publicUser = (u: any) => ({
+  id:u.id, nombre_completo:u.nombre_completo, username:u.username, email:u.email, rol:u.rol,
+  ultimo_login:u.ultimo_login, created_at:u.created_at,
+});
+let dummyHash: Promise<string> | undefined;
 export class AuthService {
-  private userRepo  = AppDataSource.getRepository(Usuario);
-  private tokenRepo = AppDataSource.getRepository(RefreshToken);
-
-  // ─── Login ────────────────────────────────────────────────
+  private setContext(u: any) {
+    const ctx = requestContext.getStore();
+    if (ctx) { ctx.userId=u.id; ctx.companyId=u.empresa_id; ctx.branchId=u.sucursal_id; }
+  }
+  private async failure(m: EntityManager, u: any, action: string) {
+    await m.query(`UPDATE usuarios SET
+      bloqueado_hasta=CASE WHEN intentos_fallidos+1>=5 THEN now()+interval '15 minutes' ELSE bloqueado_hasta END,
+      intentos_fallidos=LEAST(intentos_fallidos+1,5) WHERE id=$1`,[u.id]);
+    await audit(action,'usuarios',u.id,{resultado:'RECHAZADO'},m,u.id);
+  }
+  private available(u: any) {
+    return u && u.activo && !u.deleted_at && (!u.bloqueado_hasta || new Date(u.bloqueado_hasta).getTime()<=Date.now());
+  }
+  private async session(m: EntityManager, u: any) {
+    const refresh = opaqueToken();
+    const [s] = await m.query(`INSERT INTO auth_sessions(usuario_id,refresh_hash,session_version,expira_en)
+      VALUES($1,$2,$3,now()+interval '15 minutes') RETURNING *`,[u.id,tokenHash(refresh),u.session_version]);
+    await m.query('UPDATE usuarios SET intentos_fallidos=0,bloqueado_hasta=NULL,ultimo_login=now() WHERE id=$1',[u.id]);
+    await audit('LOGIN_EXITOSO','usuarios',u.id,{resultado:'ACEPTADO'},m,u.id);
+    return {accessToken:signAccessToken({sub:u.id,username:u.username,rol:u.rol,sid:s.id,version:u.session_version}),
+      refreshToken:refresh,expiresIn:900,usuario:publicUser(u)};
+  }
   async login(username: string, password: string) {
-    const user = await this.userRepo.findOne({
-      where: [{ username }, { email: username }],
-      relations: ['rol'],
-    });
-
-    if (!user) {
-      throw new AppError('CREDENCIALES_INVALIDAS', 'Usuario o contraseña incorrectos', 401);
-    }
-
-    // Verificar bloqueo
-    if (user.bloqueado_hasta && user.bloqueado_hasta > new Date()) {
-      const segsRestantes = Math.ceil(
-        (user.bloqueado_hasta.getTime() - Date.now()) / 1000
-      );
-      throw new AppError(
-        'CUENTA_BLOQUEADA',
-        `Cuenta bloqueada. Intente en ${Math.ceil(segsRestantes / 60)} minutos.`,
-        423,
-        { bloqueado_por_segundos: segsRestantes }
-      );
-    }
-
-    if (!user.activo) {
-      throw new AppError('CUENTA_INACTIVA', 'La cuenta está desactivada', 403);
-    }
-
-    const passwordOk = await bcrypt.compare(password, user.password_hash);
-    if (!passwordOk) {
-      // Incrementar intentos fallidos
-      user.intentos_fallidos += 1;
-      if (user.intentos_fallidos >= MAX_INTENTOS) {
-        user.bloqueado_hasta = new Date(Date.now() + BLOQUEO_MIN * 60 * 1000);
-        user.intentos_fallidos = 0;
+    const result = await AppDataSource.transaction(async m => {
+      const [u] = await m.query(`SELECT u.*,r.nombre AS rol FROM usuarios u JOIN roles r ON r.id=u.rol_id
+        WHERE (u.username=$1 OR u.email=$1) AND u.deleted_at IS NULL FOR UPDATE OF u`,[username]);
+      if (!u) {
+        dummyHash ||= hashPassword(opaqueToken());
+        await verifyPassword(await dummyHash,password);
+        await audit('LOGIN_RECHAZADO','usuarios',undefined,{resultado:'RECHAZADO'},m);
+        return null;
       }
-      await this.userRepo.save(user);
-      throw new AppError('CREDENCIALES_INVALIDAS', 'Usuario o contraseña incorrectos', 401);
-    }
-
-    // Reset intentos fallidos + actualizar ultimo_login
-    user.intentos_fallidos = 0;
-    user.bloqueado_hasta   = undefined as any;
-    user.ultimo_login      = new Date();
-    await this.userRepo.save(user);
-
-    // Generar tokens
-    const payload = { sub: user.id, username: user.username, rol: user.rol.nombre };
-    const accessToken  = signAccessToken(payload);
-    const refreshToken = signRefreshToken(payload);
-
-    // Guardar refresh token en DB y Redis
-    const rt = this.tokenRepo.create({
-      usuario_id: user.id,
-      token:      refreshToken,
-      expira_en:  new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      this.setContext(u);
+      if (!this.available(u)) {
+        await audit('LOGIN_RECHAZADO','usuarios',u.id,{resultado:'RECHAZADO'},m,u.id);
+        // Solo confirmar el bloqueo después de validar la contraseña. No revelar
+        // el estado de una cuenta a quien no conoce sus credenciales.
+        if (u.activo && !u.deleted_at && await verifyPassword(u.password_hash,password)) {
+          return {locked:true as const,retryAfterSeconds:Math.max(1,Math.ceil((new Date(u.bloqueado_hasta).getTime()-Date.now())/1000))};
+        }
+        return null;
+      }
+      if (u.bloqueado_hasta) await m.query('UPDATE usuarios SET intentos_fallidos=0,bloqueado_hasta=NULL WHERE id=$1',[u.id]);
+      if (!await verifyPassword(u.password_hash,password)) { await this.failure(m,u,'LOGIN_RECHAZADO'); return null; }
+      if (!u.password_hash.startsWith('$argon2id$')) await m.query('UPDATE usuarios SET password_hash=$2 WHERE id=$1',[u.id,await hashPassword(password)]);
+      // Todas las cuentas completan MFA, incluidos los vendedores nuevos.
+      {
+        const token = opaqueToken();
+        const secret = u.mfa_enabled ? null : newSecret();
+        // Cada navegador conserva su desafío hasta que vence o se completa MFA.
+        // Abrir el acceso en la PC no debe cancelar el formulario del teléfono.
+        await m.query(`INSERT INTO auth_challenges(usuario_id,token_hash,secret_encrypted,session_version,expira_en)
+          VALUES($1,$2,$3,$4,now()+interval '5 minutes')`,[u.id,tokenHash(token),secret?encryptSecret(secret):null,u.session_version]);
+        const uri = secret ? 'otpauth://totp/'+encodeURIComponent('MiniMarket:'+u.username)+
+          '?secret='+secret+'&issuer=MiniMarket&algorithm=SHA1&digits=6&period=30' : undefined;
+        await audit('MFA_DESAFIO','usuarios',u.id,{resultado:secret?'ENROLAMIENTO':'VALIDACION'},m,u.id);
+        return {mfaRequired:true,challengeToken:token,enrollmentRequired:!!secret,otpauthUri:uri,expiresIn:300};
+      }
     });
-    await this.tokenRepo.save(rt);
-    await storeRefreshToken(user.id, refreshToken, 7 * 24 * 3600);
-
-    return {
-      accessToken,
-      refreshToken,
-      expiresIn: 28800,
-      usuario: {
-        id:             user.id,
-        nombre_completo: user.nombre_completo,
-        username:        user.username,
-        email:           user.email,
-        rol:             user.rol.nombre,
-      },
-    };
+    if (!result) throw invalid('Usuario o contraseña incorrectos. Revisa mayúsculas y espacios. El código del autenticador se pide en el siguiente paso.');
+    if ('locked' in result && result.locked === true) throw new AppError('ACCESO_BLOQUEADO',
+      `Acceso bloqueado temporalmente por varios intentos fallidos. Espera ${Math.ceil(result.retryAfterSeconds/60)} minuto(s) antes de volver a intentar.`,
+      429,{retryAfterSeconds:result.retryAfterSeconds});
+    return result;
   }
-
-  // ─── Refresh Token ────────────────────────────────────────
-  async refresh(refreshToken: string) {
-    let payload: any;
-    try {
-      payload = verifyRefreshToken(refreshToken);
-    } catch {
-      throw new AppError('TOKEN_INVALIDO', 'Refresh token inválido o expirado', 401);
-    }
-
-    // Verificar en DB
-    const rt = await this.tokenRepo.findOne({
-      where: { token: refreshToken, revocado: false },
+  async verifyMfa(challengeToken: string, code: string) {
+    const result = await AppDataSource.transaction(async m => {
+      const [candidate] = await m.query('SELECT usuario_id FROM auth_challenges WHERE token_hash=$1',[tokenHash(challengeToken)]);
+      if (!candidate) { await audit('MFA_RECHAZADO','usuarios',undefined,{resultado:'RECHAZADO'},m); return null; }
+      const [u] = await m.query('SELECT u.*,r.nombre AS rol FROM usuarios u JOIN roles r ON r.id=u.rol_id WHERE u.id=$1 FOR UPDATE OF u',[candidate.usuario_id]);
+      this.setContext(u);
+      const [c] = await m.query('SELECT * FROM auth_challenges WHERE token_hash=$1 FOR UPDATE',[tokenHash(challengeToken)]);
+      if (!this.available(u)) {
+        await audit('MFA_RECHAZADO','usuarios',u.id,{resultado:'RECHAZADO'},m,u.id);
+        if (u.activo && !u.deleted_at) return {locked:true as const,retryAfterSeconds:Math.max(1,Math.ceil((new Date(u.bloqueado_hasta).getTime()-Date.now())/1000))};
+        return null;
+      }
+      if (!c || c.consumido || c.intentos>=5 || new Date(c.expira_en).getTime()<=Date.now() || c.session_version!==u.session_version) {
+        await audit('MFA_RECHAZADO','usuarios',u.id,{resultado:'RECHAZADO'},m,u.id);
+        return {mfaFailure:'expired' as const};
+      }
+      const secret = decryptSecret(u.mfa_enabled?u.mfa_secret:c.secret_encrypted);
+      const step = verifyTotp(secret,code,u.mfa_last_step===null?null:Number(u.mfa_last_step));
+      if (step===null && verifyTotp(secret,code,null)!==null) {
+        await audit('MFA_RECHAZADO','usuarios',u.id,{resultado:'RECHAZADO'},m,u.id);
+        return {mfaFailure:'reused' as const};
+      }
+      let recovered = false;
+      if (step===null && u.mfa_enabled && /^[a-fA-F0-9-]{24,29}$/.test(code)) {
+        const [recovery] = await m.query('SELECT id FROM mfa_recovery_codes WHERE usuario_id=$1 AND code_hash=$2 AND usado_en IS NULL FOR UPDATE',[u.id,recoveryHash(code)]);
+        if (recovery) {
+          await m.query('UPDATE mfa_recovery_codes SET usado_en=now() WHERE id=$1',[recovery.id]);
+          recovered=true;
+        }
+      }
+      if (step===null && !recovered) {
+        await m.query('UPDATE auth_challenges SET intentos=intentos+1 WHERE id=$1',[c.id]);
+        await this.failure(m,u,'MFA_RECHAZADO');
+        return null;
+      }
+      let recoveryCodes: string[] | undefined;
+      if (!u.mfa_enabled) {
+        recoveryCodes=Array.from({length:10},recoveryCode);
+        await m.query('UPDATE auth_sessions SET revocada=true WHERE usuario_id=$1',[u.id]);
+        await m.query('UPDATE usuarios SET mfa_enabled=true,mfa_secret=$2 WHERE id=$1',[u.id,c.secret_encrypted]);
+        for (const item of recoveryCodes) await m.query('INSERT INTO mfa_recovery_codes(usuario_id,code_hash) VALUES($1,$2)',[u.id,recoveryHash(item)]);
+        await audit('MFA_ENROLADO','usuarios',u.id,{resultado:'ACEPTADO'},m,u.id);
+      }
+      if (step!==null) await m.query('UPDATE usuarios SET mfa_last_step=$2 WHERE id=$1',[u.id,step]);
+      await m.query('UPDATE auth_challenges SET consumido=true,secret_encrypted=NULL WHERE usuario_id=$1',[u.id]);
+      await audit(recovered?'MFA_RECUPERACION':'MFA_VALIDADO','usuarios',u.id,{resultado:'ACEPTADO'},m,u.id);
+      return {...await this.session(m,u),...(recoveryCodes?{recoveryCodes}:{})};
     });
-    if (!rt) throw new AppError('TOKEN_INVALIDO', 'Refresh token no encontrado', 401);
-
-    const user = await this.userRepo.findOne({
-      where: { id: payload.sub },
-      relations: ['rol'],
-    });
-    if (!user || !user.activo) {
-      throw new AppError('CUENTA_INACTIVA', 'Cuenta inactiva', 403);
-    }
-
-    // Rotar tokens
-    rt.revocado = true;
-    await this.tokenRepo.save(rt);
-
-    const newPayload = { sub: user.id, username: user.username, rol: user.rol.nombre };
-    const newAccess  = signAccessToken(newPayload);
-    const newRefresh = signRefreshToken(newPayload);
-
-    const newRt = this.tokenRepo.create({
-      usuario_id: user.id,
-      token:      newRefresh,
-      expira_en:  new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-    });
-    await this.tokenRepo.save(newRt);
-    await storeRefreshToken(user.id, newRefresh, 7 * 24 * 3600);
-
-    return { accessToken: newAccess, refreshToken: newRefresh, expiresIn: 28800 };
+    if (!result) throw invalid('Código de verificación incorrecto. Introduce el código actual del autenticador o un código de recuperación sin usar.');
+    if ('locked' in result && result.locked === true) throw new AppError('ACCESO_BLOQUEADO',
+      `Acceso bloqueado temporalmente. Espera ${Math.ceil(result.retryAfterSeconds/60)} minuto(s) y vuelve a iniciar sesión.`,429,
+      {retryAfterSeconds:result.retryAfterSeconds});
+    if ('mfaFailure' in result && result.mfaFailure==='expired') throw new AppError('MFA_DESAFIO_VENCIDO',
+      'La verificación venció o ya se completó. Vuelve a iniciar sesión para obtener una nueva verificación.',401);
+    if ('mfaFailure' in result && result.mfaFailure==='reused') throw new AppError('MFA_CODIGO_REUTILIZADO',
+      'Ese código ya se utilizó. Espera a que cambie en tu autenticador e introduce el nuevo código.',401);
+    return result;
   }
-
-  // ─── Logout ───────────────────────────────────────────────
-  async logout(accessToken: string, userId: string) {
-    const ttl = getTokenExpirationSeconds(accessToken);
-    if (ttl > 0) await addToBlacklist(accessToken, ttl);
-
-    await this.tokenRepo.update({ usuario_id: userId, revocado: false }, { revocado: true });
-    await deleteRefreshToken(userId);
+  async refresh(token: string) {
+    const result=await AppDataSource.transaction(async m=>{
+      const [s]=await m.query(`SELECT s.*,u.username,u.activo,u.deleted_at,u.mfa_enabled,u.session_version AS current_version,r.nombre AS rol
+        FROM auth_sessions s JOIN usuarios u ON u.id=s.usuario_id JOIN roles r ON r.id=u.rol_id
+        WHERE s.refresh_hash=$1 FOR UPDATE OF s`,[tokenHash(token)]);
+      if(!s || s.revocada || !s.activo || !s.mfa_enabled || s.deleted_at || s.current_version!==s.session_version || new Date(s.expira_en).getTime()<=Date.now()) return null;
+      const refresh=opaqueToken();
+      await m.query('UPDATE auth_sessions SET refresh_hash=$2 WHERE id=$1',[s.id,tokenHash(refresh)]);
+      return {accessToken:signAccessToken({sub:s.usuario_id,username:s.username,rol:s.rol,sid:s.id,version:s.session_version}),
+        refreshToken:refresh,expiresIn:Math.max(0,Math.floor((new Date(s.expira_en).getTime()-Date.now())/1000))};
+    });
+    if(!result) throw new AppError('TOKEN_INVALIDO','La sesión expiró. Inicia sesión de nuevo.',401);
+    return result;
   }
-
-  // ─── Forgot Password ──────────────────────────────────────
+  async logout(_token: string,userId: string) {
+    await AppDataSource.transaction(async m=>{
+      await m.query('UPDATE auth_sessions SET revocada=true WHERE usuario_id=$1',[userId]);
+      await m.query('UPDATE auth_challenges SET consumido=true WHERE usuario_id=$1',[userId]);
+      await audit('LOGOUT','usuarios',userId,{resultado:'ACEPTADO'},m,userId);
+    });
+  }
   async forgotPassword(email: string) {
-    const user = await this.userRepo.findOne({ where: { email } });
-    // No revelar si el email existe (previene user enumeration)
-    if (!user) return;
-
-    const token = uuidv4();
-    user.reset_token        = await bcrypt.hash(token, 10);
-    user.reset_token_expira = new Date(Date.now() + 30 * 60 * 1000);
-    await this.userRepo.save(user);
-
-    const resetUrl = `${process.env.FRONTEND_URL}/reset-password?token=${token}&id=${user.id}`;
-    await sendPasswordResetEmail(user.email, resetUrl, user.nombre_completo).catch(() => {});
+    const [u]=await AppDataSource.query('SELECT id,email,nombre_completo FROM usuarios WHERE email=$1 AND activo AND deleted_at IS NULL',[email]);
+    if(!u)return;
+    const token=opaqueToken();
+    await AppDataSource.query("UPDATE usuarios SET reset_token=$2,reset_token_expira=now()+interval '30 minutes' WHERE id=$1",[u.id,tokenHash(token)]);
+    const resetUrl=(process.env.FRONTEND_URL?.split(',')[0]||'http://localhost:8080').replace(/\/$/,'')+'/#/reset-password?token='+token+'&id='+u.id;
+    await sendPasswordResetEmail(u.email,resetUrl,u.nombre_completo).catch(()=>{});
   }
-
-  // ─── Reset Password ───────────────────────────────────────
-  async resetPassword(userId: string, token: string, newPassword: string) {
-    const user = await this.userRepo.findOne({ where: { id: userId } });
-    if (!user?.reset_token || !user.reset_token_expira) {
-      throw new AppError('TOKEN_INVALIDO', 'Token inválido o expirado', 400);
-    }
-    if (user.reset_token_expira < new Date()) {
-      throw new AppError('TOKEN_EXPIRADO', 'El token ha expirado', 400);
-    }
-
-    const tokenOk = await bcrypt.compare(token, user.reset_token);
-    if (!tokenOk) throw new AppError('TOKEN_INVALIDO', 'Token inválido', 400);
-
-    user.password_hash       = await bcrypt.hash(newPassword, SALT_ROUNDS);
-    user.reset_token         = undefined as any;
-    user.reset_token_expira  = undefined as any;
-    user.intentos_fallidos   = 0;
-    user.bloqueado_hasta     = undefined as any;
-    user.updated_at          = new Date();
-    await this.userRepo.save(user);
-  }
-
-  // ─── Change Password ──────────────────────────────────────
-  async changePassword(userId: string, currentPassword: string, newPassword: string) {
-    const user = await this.userRepo.findOne({ where: { id: userId } });
-    if (!user) throw new AppError('NO_ENCONTRADO', 'Usuario no encontrado', 404);
-
-    const ok = await bcrypt.compare(currentPassword, user.password_hash);
-    if (!ok) throw new AppError('CREDENCIALES_INVALIDAS', 'Contraseña actual incorrecta', 400);
-
-    user.password_hash = await bcrypt.hash(newPassword, SALT_ROUNDS);
-    user.updated_at    = new Date();
-    await this.userRepo.save(user);
-  }
-
-  // ─── Me ───────────────────────────────────────────────────
-  async me(userId: string) {
-    const user = await this.userRepo.findOne({
-      where: { id: userId },
-      relations: ['rol'],
+  async resetPassword(userId:string,token:string,newPassword:string) {
+    const ok=await AppDataSource.transaction(async m=>{
+      const [u]=await m.query('SELECT * FROM usuarios WHERE id=$1 FOR UPDATE',[userId]);
+      if(!u?.reset_token || !u.reset_token_expira || new Date(u.reset_token_expira).getTime()<Date.now() || tokenHash(token)!==u.reset_token)return false;
+      this.setContext(u);
+      await this.replacePassword(m,userId,newPassword);
+      return true;
     });
-    if (!user) throw new AppError('NO_ENCONTRADO', 'Usuario no encontrado', 404);
-
-    return {
-      id:             user.id,
-      nombre_completo: user.nombre_completo,
-      username:        user.username,
-      email:           user.email,
-      rol:             user.rol.nombre,
-      ultimo_login:    user.ultimo_login,
-      created_at:      user.created_at,
-    };
+    if(!ok)throw new AppError('TOKEN_INVALIDO','Token inválido o expirado',400);
+  }
+  private async replacePassword(m:EntityManager,id:string,password:string) {
+    await m.query(`UPDATE usuarios SET password_hash=$2,reset_token=NULL,reset_token_expira=NULL,
+      intentos_fallidos=0,bloqueado_hasta=NULL,session_version=session_version+1,updated_at=now() WHERE id=$1`,[id,await hashPassword(password)]);
+    await m.query('UPDATE auth_sessions SET revocada=true WHERE usuario_id=$1',[id]);
+    await m.query('UPDATE auth_challenges SET consumido=true WHERE usuario_id=$1',[id]);
+    await audit('PASSWORD_CAMBIADA','usuarios',id,{resultado:'ACEPTADO'},m,id);
+  }
+  async changePassword(userId:string,currentPassword:string,newPassword:string) {
+    await AppDataSource.transaction(async m=>{
+      const [u]=await m.query('SELECT * FROM usuarios WHERE id=$1 FOR UPDATE',[userId]);
+      if(!u || !await verifyPassword(u.password_hash,currentPassword))throw invalid();
+      await this.replacePassword(m,userId,newPassword);
+    });
+  }
+  async me(userId:string) {
+    const [u]=await AppDataSource.query('SELECT u.*,r.nombre AS rol FROM usuarios u JOIN roles r ON r.id=u.rol_id WHERE u.id=$1',[userId]);
+    if(!u)throw new AppError('NO_ENCONTRADO','Usuario no encontrado',404);
+    return publicUser(u);
   }
 }

@@ -4,6 +4,7 @@ from sqlalchemy import text
 from datetime import date, timedelta
 import logging
 import os
+from uuid import UUID, uuid4
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,13 @@ def retrain_all_models():
 
     db = SessionLocal()
     try:
+        # A scheduled run has an explicit service actor and branch.
+        db.info['scope'] = {
+            'empresa_id': str(UUID(os.environ['IA_EMPRESA_ID'])),
+            'sucursal_id': str(UUID(os.environ['IA_SUCURSAL_ID'])),
+            'usuario_id': str(UUID(os.environ['IA_USUARIO_ID'])),
+            'solicitud_id': str(uuid4()),
+        }
         productos = db.execute(text("""
             SELECT id, nombre, proveedor_id, stock_actual, stock_minimo
             FROM productos WHERE activo = true AND deleted_at IS NULL

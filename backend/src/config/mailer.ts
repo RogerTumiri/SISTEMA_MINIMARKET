@@ -16,6 +16,7 @@ export async function sendPasswordResetEmail(
   resetUrl: string,
   nombre: string
 ): Promise<void> {
+  const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]!));
   const html = `
     <!DOCTYPE html>
     <html lang="es">
@@ -27,11 +28,11 @@ export async function sendPasswordResetEmail(
           <h1 style="color:#355872; margin:0; font-size:24px;">🏪 MiniMarket Pro</h1>
         </div>
         <h2 style="color:#1A202C;">Recuperar Contraseña</h2>
-        <p style="color:#4A5568;">Hola <strong>${nombre}</strong>,</p>
+        <p style="color:#4A5568;">Hola <strong>${escapeHtml(nombre)}</strong>,</p>
         <p style="color:#4A5568;">Recibimos una solicitud para restablecer tu contraseña.
            Haz clic en el botón de abajo para continuar. El enlace expira en 30 minutos.</p>
         <div style="text-align:center; margin: 32px 0;">
-          <a href="${resetUrl}" style="background:#355872; color:#fff; padding:14px 32px;
+          <a href="${escapeHtml(resetUrl)}" style="background:#355872; color:#fff; padding:14px 32px;
              border-radius:8px; text-decoration:none; font-weight:bold; display:inline-block;">
             Restablecer Contraseña
           </a>
@@ -54,9 +55,9 @@ export async function sendPasswordResetEmail(
       subject: 'Recuperar contraseña — MiniMarket Pro',
       html,
     });
-    logger.info(`Email de reset enviado a ${to}`);
+    logger.info('Correo de recuperación enviado');
   } catch (err) {
-    logger.error(`Error enviando email a ${to}`, err);
+    logger.error('No se pudo enviar el correo de recuperación', {code: (err as any)?.code});
     throw new Error('No se pudo enviar el email de recuperación');
   }
 }

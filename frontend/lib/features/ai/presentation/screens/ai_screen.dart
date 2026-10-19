@@ -22,8 +22,8 @@ class _AiScreenState extends ConsumerState<AiScreen> {
     try {
       final dio = ref.read(dioProvider);
       final r = await Future.wait([
-        dio.get('http://localhost:8001/predicciones/'),
-        dio.get('http://localhost:8001/sugerencias/'),
+        dio.get('/ia/predicciones/'),
+        dio.get('/ia/sugerencias/'),
       ]);
       setState(() {
         _predicciones = List<Map<String, dynamic>>.from(r[0].data['data'] as List? ?? []);
@@ -36,7 +36,7 @@ class _AiScreenState extends ConsumerState<AiScreen> {
   Future<void> _ejecutar() async {
     setState(() => _executing = true);
     try {
-      await ref.read(dioProvider).post('http://localhost:8001/predicciones/ejecutar');
+      await ref.read(dioProvider).post('/ia/predicciones/ejecutar');
       if (mounted) { ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Predicciones ejecutándose... espere unos minutos.'))); }
     } finally { setState(() => _executing = false); }
@@ -45,11 +45,11 @@ class _AiScreenState extends ConsumerState<AiScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(length: 2, child: Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: context.colors.background,
       appBar: AppBar(
         automaticallyImplyLeading: false, title: const Text('IA — Predicciones'),
-        bottom: const TabBar(indicatorColor: AppColors.primary, labelColor: AppColors.primary,
-          unselectedLabelColor: AppColors.textHint,
+        bottom:  TabBar(indicatorColor: AppColors.primary, labelColor: AppColors.primary,
+          unselectedLabelColor: context.colors.textHint,
           tabs: [Tab(text: 'Predicciones'), Tab(text: 'Sugerencias')]),
         actions: [
           ElevatedButton.icon(
@@ -57,7 +57,7 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                 : const Icon(Icons.auto_awesome, size: 16),
             label: const Text('Re-entrenar'), onPressed: _executing ? null : _ejecutar),
           const SizedBox(width: 8),
-          IconButton(onPressed: _load, icon: const Icon(Icons.refresh, color: AppColors.textSecondary)),
+          IconButton(onPressed: _load, icon:  Icon(Icons.refresh, color: context.colors.textSecondary)),
         ]),
       body: _loading ? const Center(child: CircularProgressIndicator())
           : TabBarView(children: [
@@ -79,7 +79,7 @@ class _AiScreenState extends ConsumerState<AiScreen> {
                               child: Text('${conf.toStringAsFixed(0)}% confianza', style: TextStyle(fontSize: 11, color: _confColor(conf), fontWeight: FontWeight.bold))),
                           ]),
                           const SizedBox(height: 4),
-                          Text('Algoritmo: ${p['algoritmo']}', style: const TextStyle(fontSize: 12, color: AppColors.textHint)),
+                          Text('Algoritmo: ${p['algoritmo']}', style:  TextStyle(fontSize: 12, color: context.colors.textHint)),
                           const SizedBox(height: 12),
                           Row(children: [
                             _predPill('7 días', preds['7_dias']), const SizedBox(width: 8),
@@ -111,17 +111,17 @@ class _AiScreenState extends ConsumerState<AiScreen> {
   }
 
   Widget _emptyState(String title, String sub) => Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-    const Icon(Icons.auto_awesome_outlined, size: 64, color: AppColors.textHint),
+     Icon(Icons.auto_awesome_outlined, size: 64, color: context.colors.textHint),
     const SizedBox(height: 12),
     Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-    Text(sub, style: const TextStyle(color: AppColors.textHint), textAlign: TextAlign.center),
+    Text(sub, style:  TextStyle(color: context.colors.textHint), textAlign: TextAlign.center),
   ]));
 
   Widget _predPill(String label, dynamic value) => Expanded(child: Container(
     padding: const EdgeInsets.symmetric(vertical: 8),
     decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.07), borderRadius: BorderRadius.circular(8)),
     child: Column(children: [
-      Text(label, style: const TextStyle(fontSize: 10, color: AppColors.textHint)),
+      Text(label, style:  TextStyle(fontSize: 10, color: context.colors.textHint)),
       Text(value != null ? '${(value as num).toStringAsFixed(1)} u.' : '—',
         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.primary)),
     ])));
@@ -129,12 +129,12 @@ class _AiScreenState extends ConsumerState<AiScreen> {
   Color _confColor(double c) => c >= 70 ? AppColors.success : c >= 40 ? AppColors.warning : AppColors.error;
 
   Future<void> _aprobar(String id, double cantidad) async {
-    await ref.read(dioProvider).patch('http://localhost:8001/sugerencias/$id/aprobar', data: {'cantidad_aprobada': cantidad});
+    await ref.read(dioProvider).patch('/ia/sugerencias/$id/aprobar', data: {'cantidad_aprobada': cantidad});
     _load();
   }
 
   Future<void> _rechazar(String id) async {
-    await ref.read(dioProvider).patch('http://localhost:8001/sugerencias/$id/rechazar', data: {});
+    await ref.read(dioProvider).patch('/ia/sugerencias/$id/rechazar', data: {});
     _load();
   }
 }

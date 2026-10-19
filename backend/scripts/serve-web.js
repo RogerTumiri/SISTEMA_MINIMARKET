@@ -1,0 +1,102 @@
+const express = require('express');
+const path = require('path');
+const fs = require('fs');
+const http = require('http');
+const https = require('https');
+const { createHash } = require('crypto');
+
+function createWebApp({ root = path.resolve(__dirname, '../../frontend/build/web'), backendPort = 3001,
+  downloadRoot = path.resolve(__dirname, '../../.runtime/android') } = {}) {
+  if (!fs.existsSync(path.join(root, 'index.html'))) throw new Error('Compile frontend con flutter build web.');
+  const app = express();
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('X-Frame-Options', 'DENY');
+    next();
+  });
+  app.get('/health-local', (_req, res) => res.json({ service: 'minimarket-web', status: 'ok' }));
+  const apk = path.join(downloadRoot, 'MiniMarket-Pro.apk');
+  const releaseFile = path.join(downloadRoot, 'release.json');
+  let cachedRelease;
+  let cachedStamp;
+  function androidRelease() {
+    try {
+      const stat = fs.statSync(apk);
+      const stamp = `${stat.mtimeMs}:${stat.size}:${fs.statSync(releaseFile).mtimeMs}`;
+      if (stamp === cachedStamp) return cachedRelease;
+      const release = JSON.parse(fs.readFileSync(releaseFile, 'utf8').replace(/^\uFEFF/, ''));
+      const server = new URL(release.serverUrl);
+      if (!['http:', 'https:'].includes(server.protocol) || server.username || server.password ||
+          release.bytes !== stat.size || !/^[a-f0-9]{64}$/.test(release.sha256) ||
+          createHash('sha256').update(fs.readFileSync(apk)).digest('hex') !== release.sha256) return null;
+      cachedStamp = stamp;
+      cachedRelease = {url:'/downloads/minimarket.apk', bytes:stat.size, sha256:release.sha256, serverUrl:server.origin};
+      return cachedRelease;
+    } catch (_) { return null; }
+  }
+  app.get('/downloads/android', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({android:androidRelease()});
+  });
+  app.get('/downloads/minimarket.apk', (_req, res) => {
+    if (!androidRelease()) return res.sendStatus(404);
+    res.setHeader('Cache-Control', 'no-store');
+    res.type('application/vnd.android.package-archive');
+    res.download(apk, 'MiniMarket-Pro.apk');
+  });
+
+  // El teléfono llama al mismo origen HTTPS; nunca a su propio localhost.
+  // Destino fijo y solo rutas de la aplicación: no es un proxy abierto.
+  app.use(['/api/v1', '/uploads'], (req, res) => {
+    if (req.headers.origin) {
+      try {
+        if (new URL(req.headers.origin).host !== req.headers.host) return res.sendStatus(403);
+      } catch (_) { return res.sendStatus(403); }
+    }
+    const headers = { ...req.headers, host: `127.0.0.1:${backendPort}` };
+    for (const key of ['origin', 'connection', 'forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto']) delete headers[key];
+    const upstream = http.request({ hostname: '127.0.0.1', port: backendPort,
+      path: req.originalUrl, method: req.method, headers }, response => {
+      res.status(response.statusCode);
+      for (const [key, value] of Object.entries(response.headers)) {
+        if (!['connection', 'transfer-encoding', 'access-control-allow-origin'].includes(key) && value !== undefined) res.setHeader(key, value);
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      response.pipe(res);
+    });
+    upstream.setTimeout(60000, () => upstream.destroy(new Error('API timeout')));
+    upstream.on('error', () => {
+      if (!res.headersSent) res.status(502).json({ success: false, error: { message: 'La API no está disponible. Revisa el servidor.' } });
+      else res.destroy();
+    });
+    req.on('aborted', () => upstream.destroy());
+    req.pipe(upstream);
+  });
+  app.use(express.static(root, { etag: true, maxAge: 0 }));
+  app.get('*', (req, res) => {
+    if (path.extname(req.path) || !req.accepts('html')) return res.sendStatus(404);
+    res.sendFile(path.join(root, 'index.html'));
+  });
+  return app;
+}
+
+if (require.main === module) {
+  require('dotenv').config({ path: path.resolve(__dirname, '../../.runtime/web.env') });
+  const app = createWebApp();
+  const cert = process.env.WEB_TLS_CERT;
+  const key = process.env.WEB_TLS_KEY;
+  if (Boolean(cert) !== Boolean(key)) throw new Error('Configure WEB_TLS_CERT y WEB_TLS_KEY juntos.');
+  if (cert && key) {
+    https.createServer({ cert: fs.readFileSync(cert), key: fs.readFileSync(key), minVersion: 'TLSv1.2' }, app)
+      .listen(Number(process.env.WEB_HTTPS_PORT || 8443), process.env.WEB_HTTPS_HOST || '0.0.0.0',
+        () => console.log('MiniMarket HTTPS disponible para la red configurada.'));
+  }
+  const httpHost = process.env.WEB_HTTP_HOST || '127.0.0.1';
+  app.listen(8080, httpHost, () => {
+    const displayHost = httpHost === '0.0.0.0' ? '<IP-DE-ESTA-PC>' : 'localhost';
+    console.log(`MiniMarket Pro: http://${displayHost}:8080`);
+  });
+}
+module.exports = { createWebApp };

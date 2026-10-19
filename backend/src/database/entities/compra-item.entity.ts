@@ -33,6 +33,12 @@ export class CompraItem {
   @Column({ name: 'precio_unitario', type: 'numeric', precision: 12, scale: 2 })
   precio_unitario!: number;
 
+  @Column({name:'lote_codigo',nullable:true})
+  lote_codigo?: string;
+
+  @Column({name:'fecha_vencimiento',type:'date',nullable:true})
+  fecha_vencimiento?: string;
+
   @Column({ type: 'numeric', precision: 12, scale: 2 })
   subtotal!: number;
 }

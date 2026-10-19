@@ -88,7 +88,8 @@ async def aprobar_sugerencia(
         result = db.execute(text("""
             UPDATE sugerencias_recompra
             SET estado = 'APROBADA',
-                cantidad_aprobada = :cantidad
+                cantidad_aprobada = :cantidad,
+                aprobada_por = nullif(current_setting('app.usuario_id',true),'')::uuid
             WHERE id = :id AND estado = 'PENDIENTE'
             RETURNING id
         """), {"id": id, "cantidad": body.cantidad_aprobada})

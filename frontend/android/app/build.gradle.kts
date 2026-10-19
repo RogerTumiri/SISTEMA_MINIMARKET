@@ -24,10 +24,21 @@ android {
         applicationId = "com.minimarket.pro"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        minSdk = maxOf(24, flutter.minSdkVersion)
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+    }
+
+    flavorDimensions += "environment"
+    productFlavors {
+        create("lan") {
+            dimension = "environment"
+            applicationIdSuffix = ".lan"
+        }
+        create("production") {
+            dimension = "environment"
+        }
     }
 
     buildTypes {

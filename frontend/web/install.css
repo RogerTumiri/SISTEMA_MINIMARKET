@@ -1,0 +1,20 @@
+.install-dialog { box-sizing:border-box; width:calc(100% - 32px); max-width:480px; max-height:90dvh; padding:28px; border:1px solid #e2e8f0; border-radius:24px; color:#1a1f36; background:#fff; font:15px/1.55 system-ui,sans-serif; box-shadow:0 24px 100px #10224b40; }
+.install-dialog::backdrop { background:#10224b80; backdrop-filter:blur(5px); }
+.install-dialog [hidden] { display:none !important; }
+.install-dialog h1 { font-size:26px; line-height:1.2; letter-spacing:-.6px; margin:12px 0; }
+.install-dialog h2 { font-size:14px; margin:18px 0 4px; }
+.install-dialog p { color:#536176; margin:8px 0 16px; }
+.install-heading { display:flex; justify-content:space-between; align-items:center; }
+.install-mark { display:grid; place-items:center; width:48px; height:48px; background:#2a55c4; color:white; border-radius:14px; font-weight:800; font-size:26px; }
+.install-dialog button { font:600 14px system-ui,sans-serif; cursor:pointer; min-height:48px; border-radius:12px; padding:12px 16px; }
+.install-dialog button:focus-visible { outline:3px solid #2a55c4; outline-offset:3px; }
+.install-close { border:0; background:#f5f7fb; font-size:26px !important; width:48px; color:#536176; }
+.install-dialog .install-eyebrow { margin-top:22px; color:#2a55c4; font-size:11px; font-weight:700; letter-spacing:1.4px; }
+.install-primary { background:#2a55c4; color:white; border:0; width:100%; margin:8px 0; }
+.install-dialog .install-download { display:block; box-sizing:border-box; text-align:center; text-decoration:none; border-radius:12px; padding:14px 16px; font-weight:600; }
+.install-download:focus-visible { outline:3px solid #2a55c4; outline-offset:3px; }
+.install-secondary { background:white; color:#2a55c4; border:1px solid #bdcffa; }
+.install-note { background:#f5f7fb; border:1px solid #e2e8f0; border-radius:16px; padding:0 16px 12px; margin-top:20px; }
+.install-address { overflow-wrap:anywhere; user-select:text; font-size:13px; }
+.install-dialog .install-footnote { font-size:12px; margin:18px 0 0; }
+@media (max-width:360px) { .install-dialog { padding:20px; } }

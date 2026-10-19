@@ -69,7 +69,7 @@ export class ProductosController {
       const { error, value } = productoSchema.fork(
         ['nombre', 'unidad_medida_id', 'precio_compra', 'precio_venta'],
         (s) => s.optional()
-      ).validate(req.body);
+      ).validate(req.body, { noDefaults: true });
       if (error) throw new AppError('VALIDACION', error.message, 400);
       const data = await svc.actualizar(req.params.id, value, req.user!.id);
       return successResponse(res, data, 'Producto actualizado');

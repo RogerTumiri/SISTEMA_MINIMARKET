@@ -3,6 +3,7 @@ import { Producto } from '@database/entities/producto.entity';
 import { MovimientoInventario } from '@database/entities/movimiento-inventario.entity';
 import { AppError } from '@shared/utils/AppError';
 import { Like, IsNull, Not } from 'typeorm';
+import { requestContext } from '@modules/auditoria/audit';
 
 interface ProductoFilterParams {
   page?: number;
@@ -90,14 +91,23 @@ export class ProductosService {
   }
 
   async crear(data: Partial<Producto>) {
-    const p = this.repo.create(data);
-    return this.toDto(await this.repo.save(p));
+    const initial = Number(data.stock_actual || 0);
+    const p = await this.repo.save(this.repo.create({...data,stock_actual:0}));
+    if(initial) await this.movRepo.save(this.movRepo.create({producto_id:p.id,usuario_id:requestContext.getStore()!.userId!,tipo_movimiento:'AJUSTE_ENTRADA',cantidad_cambio:initial,stock_anterior:0,stock_resultante:initial,observacion:'Stock inicial del producto'}));
+    return this.obtener(p.id);
   }
 
   async actualizar(id: string, data: Partial<Producto>, usuarioId: string) {
     const p = await this.obtenerEntidad(id);
-    Object.assign(p, data, { updated_at: new Date() });
-    return this.toDto(await this.repo.save(p));
+    const stock = data.stock_actual;
+    const {stock_actual,...details}=data;
+    Object.assign(p, details, { updated_at: new Date() });
+    await this.repo.save(p);
+    if(stock!==undefined && Number(stock)!==Number(p.stock_actual)) {
+      const delta=Number(stock)-Number(p.stock_actual);
+      await this.movRepo.save(this.movRepo.create({producto_id:p.id,usuario_id:usuarioId,tipo_movimiento:delta>=0?'AJUSTE_ENTRADA':'AJUSTE_SALIDA',cantidad_cambio:delta,stock_anterior:Number(p.stock_actual),stock_resultante:Number(stock),observacion:'Ajuste desde edición de producto'}));
+    }
+    return this.obtener(p.id);
   }
 
   async eliminar(id: string) {
@@ -117,7 +127,7 @@ export class ProductosService {
   }
 
   private async obtenerEntidad(id: string): Promise<Producto> {
-    const p = await this.repo.findOne({ where: { id, deleted_at: IsNull() as any } });
+    const p = await this.repo.findOne({ where: { id, deleted_at: IsNull() as any }, loadEagerRelations:false, lock:{mode:'pessimistic_write'} });
     if (!p) throw new AppError('PRODUCTO_NO_ENCONTRADO', 'Producto no encontrado', 404);
     return p;
   }

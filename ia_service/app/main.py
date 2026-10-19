@@ -4,6 +4,10 @@ from contextlib import asynccontextmanager
 from app.api import predicciones, sugerencias
 import logging
 import os
+import hmac
+from uuid import UUID
+from fastapi import Request
+from fastapi.responses import JSONResponse
 
 logging.basicConfig(
     level=logging.INFO,
@@ -14,6 +18,9 @@ logger = logging.getLogger(__name__)
 
 def try_setup_scheduler():
     """Intenta iniciar el scheduler; si falla (ej. no hay DB), continúa sin él."""
+    if not all(os.getenv(key) for key in ('IA_EMPRESA_ID', 'IA_SUCURSAL_ID', 'IA_USUARIO_ID')):
+        logger.info('Reentrenamiento automático sin configurar; las predicciones manuales siguen disponibles')
+        return None
     try:
         from app.scheduler.retrain_job import setup_scheduler
         scheduler = setup_scheduler()
@@ -52,6 +59,25 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.middleware('http')
+async def require_backend(request: Request, call_next):
+    if request.url.path == '/health':
+        return await call_next(request)
+    expected = os.getenv('IA_SERVICE_KEY', '')
+    supplied = request.headers.get('x-service-key', '')
+    if len(expected) < 32 or not hmac.compare_digest(expected, supplied):
+        return JSONResponse(status_code=401, content={'detail': 'Acceso reservado al backend'})
+    try:
+        request.state.scope = {
+            key: str(UUID(request.headers[header])) for key, header in {
+                'empresa_id': 'x-empresa-id', 'sucursal_id': 'x-sucursal-id',
+                'usuario_id': 'x-usuario-id', 'solicitud_id': 'x-request-id'
+            }.items()
+        }
+    except (KeyError, ValueError):
+        return JSONResponse(status_code=400, content={'detail': 'Contexto inválido'})
+    return await call_next(request)
 
 app.include_router(predicciones.router, prefix="/predicciones", tags=["Predicciones"])
 app.include_router(sugerencias.router, prefix="/sugerencias", tags=["Sugerencias"])

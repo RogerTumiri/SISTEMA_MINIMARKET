@@ -7,7 +7,7 @@ import { Rol } from '@database/entities/rol.entity';
 import { successResponse, AppError } from '@shared/utils/AppError';
 import { AuthRequest } from '@shared/middleware/authenticate.middleware';
 import Joi from 'joi';
-import bcrypt from 'bcrypt';
+import { hashPassword } from '@shared/security/password';
 import { IsNull } from 'typeorm';
 import { Request, Response, NextFunction } from 'express';
 
@@ -15,7 +15,12 @@ const router  = Router();
 const repo    = AppDataSource.getRepository(Usuario);
 const rolRepo = AppDataSource.getRepository(Rol);
 
-const SALT = parseInt(process.env.BCRYPT_SALT_ROUNDS || '12');
+async function manageableUser(id: string) {
+  const user = await repo.findOne({where:{id,deleted_at:IsNull() as any},relations:['rol']});
+  if (!user) throw new AppError('NO_ENCONTRADO','Usuario no encontrado',404);
+  if (user.rol.nombre === 'AUDITOR_GENERAL') throw new AppError('SIN_PERMISOS','La cuenta de auditor se administra mediante el procedimiento controlado',403);
+  return user;
+}
 
 const schema = Joi.object({
   nombre_completo: Joi.string().max(150).required(),
@@ -57,8 +62,8 @@ router.post('/', authenticate, authorize('ADMINISTRADOR'),
       if (error) throw new AppError('VALIDACION', error.message, 400);
       const rol = await rolRepo.findOne({ where: { nombre: value.rol } });
       if (!rol) throw new AppError('ROL_NO_ENCONTRADO', 'Rol inválido', 400);
-      const hash = await bcrypt.hash(value.password, SALT);
-      const u = repo.create({ ...value, password_hash: hash, rol_id: rol.id });
+      const hash = await hashPassword(value.password);
+      const u = repo.create({ nombre_completo: value.nombre_completo, email: value.email, username: value.username, activo: value.activo, password_hash: hash, rol_id: rol.id });
       const saved = await repo.save(u);
       return successResponse(res, { id: saved.id, username: saved.username, rol: rol.nombre }, 'Usuario creado', 201);
     } catch (e) { next(e); }
@@ -83,7 +88,8 @@ router.put('/:id', authenticate, authorize('ADMINISTRADOR'),
       const { error, value } = schema.fork(['password'], s => s.optional()).validate(req.body);
       if (error) throw new AppError('VALIDACION', error.message, 400);
       const updates: any = { nombre_completo: value.nombre_completo, email: value.email, username: value.username, updated_at: new Date() };
-      if (value.password) updates.password_hash = await bcrypt.hash(value.password, SALT);
+      await manageableUser(req.params.id);
+      if (value.password) updates.password_hash = await hashPassword(value.password);
       if (value.rol) {
         const rol = await rolRepo.findOne({ where: { nombre: value.rol } });
         if (rol) updates.rol_id = rol.id;
@@ -98,8 +104,7 @@ router.put('/:id', authenticate, authorize('ADMINISTRADOR'),
 router.patch('/:id/toggle-activo', authenticate, authorize('ADMINISTRADOR'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const u = await repo.findOne({ where: { id: req.params.id } });
-      if (!u) throw new AppError('NO_ENCONTRADO', 'Usuario no encontrado', 404);
+      const u = await manageableUser(req.params.id);
       await repo.update(req.params.id, { activo: !u.activo });
       return successResponse(res, { activo: !u.activo }, `Usuario ${!u.activo ? 'activado' : 'desactivado'}`);
     } catch (e) { next(e); }
@@ -110,10 +115,11 @@ router.patch('/:id/toggle-activo', authenticate, authorize('ADMINISTRADOR'),
 router.post('/:id/reset-password', authenticate, authorize('ADMINISTRADOR'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { error, value } = Joi.object({ newPassword: Joi.string().min(8).required() }).validate(req.body);
+      const { error, value } = Joi.object({ newPassword: Joi.string().min(8).max(128).required() }).validate(req.body);
       if (error) throw new AppError('VALIDACION', error.message, 400);
-      const hash = await bcrypt.hash(value.newPassword, SALT);
-      await repo.update(req.params.id, { password_hash: hash, intentos_fallidos: 0, bloqueado_hasta: undefined });
+      await manageableUser(req.params.id);
+      const hash = await hashPassword(value.newPassword);
+      await repo.update(req.params.id, { password_hash: hash, intentos_fallidos: 0, bloqueado_hasta: null as any });
       return successResponse(res, null, 'Contraseña restablecida');
     } catch (e) { next(e); }
   }

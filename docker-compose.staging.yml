@@ -1,0 +1,163 @@
+# Entorno de STAGING (pruebas) - réplica aislada del sistema completo.
+# Usa puertos diferentes para no chocar con desarrollo local.
+#
+# Levantar:  docker compose -f docker-compose.staging.yml up -d --build
+# Apagar:    docker compose -f docker-compose.staging.yml down
+# Destruir:  docker compose -f docker-compose.staging.yml down -v  (borra datos)
+name: minimarket-staging
+
+services:
+  postgres_staging:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: minimarket_db
+      POSTGRES_USER: minimarket_owner
+      POSTGRES_PASSWORD: staging_password_123
+    ports: ["127.0.0.1:5442:5432"]
+    volumes: ["staging_core_data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U minimarket_owner -d minimarket_db"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  audit_postgres_staging:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: minimarket_audit
+      POSTGRES_USER: minimarket_audit_owner
+      POSTGRES_PASSWORD: staging_audit_123
+    ports: ["127.0.0.1:5443:5432"]
+    volumes: ["staging_audit_data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U minimarket_audit_owner -d minimarket_audit"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis_staging:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "staging_redis_123"]
+    ports: ["127.0.0.1:6389:6379"]
+    volumes: ["staging_redis_data:/data"]
+
+  minio_staging:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: staging_admin
+      MINIO_ROOT_PASSWORD: staging_minio_123
+    ports: ["127.0.0.1:9010:9000", "127.0.0.1:9011:9001"]
+    volumes: ["staging_minio_data:/data"]
+
+  backend_staging:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres_staging: { condition: service_healthy }
+      audit_postgres_staging: { condition: service_healthy }
+    environment:
+      NODE_ENV: staging
+      PORT: 3001
+      DB_HOST: postgres_staging
+      DB_PORT: 5432
+      DB_NAME: minimarket_db
+      DB_USER: minimarket_app
+      DB_PASSWORD: staging_runtime_123
+      DATABASE_ADMIN_URL: postgresql://minimarket_owner:staging_password_123@postgres_staging:5432/minimarket_db
+      AUDIT_ADMIN_DATABASE_URL: postgresql://minimarket_audit_owner:staging_audit_123@audit_postgres_staging:5432/minimarket_audit
+      IDENTITY_DATABASE_URL: postgresql://minimarket_auth:staging_identity_123@postgres_staging:5432/minimarket_db
+      OUTBOX_DATABASE_URL: postgresql://minimarket_outbox:staging_outbox_123@postgres_staging:5432/minimarket_db
+      AUDIT_WRITER_DATABASE_URL: postgresql://minimarket_audit_append:staging_audit_write_123@audit_postgres_staging:5432/minimarket_audit
+      AUDIT_READER_DATABASE_URL: postgresql://minimarket_audit_read:staging_audit_read_123@audit_postgres_staging:5432/minimarket_audit
+      JWT_SECRET: staging-jwt-secret-no-usar-en-produccion
+      MFA_ENCRYPTION_KEY: staging-mfa-key-32chars-no-prod!!
+      AUDIT_HMAC_KEY: staging-hmac-key-no-usar-en-produccion
+      REDIS_URL: redis://:staging_redis_123@redis_staging:6379
+      FRONTEND_URL: http://localhost:8090
+      MINIO_ENDPOINT: minio_staging
+      MINIO_PORT: 9000
+      MINIO_ACCESS_KEY: staging_admin
+      MINIO_SECRET_KEY: staging_minio_123
+      MINIO_BUCKET: minimarket-assets
+      MINIO_USE_SSL: "false"
+      IA_SERVICE_URL: http://ia_service_staging:8001
+      IA_SERVICE_KEY: staging-ia-key-no-usar-en-produccion
+      DB_RUNTIME_PASSWORD: staging_runtime_123
+      DB_IDENTITY_PASSWORD: staging_identity_123
+      OUTBOX_PASSWORD: staging_outbox_123
+      AUDIT_WRITER_PASSWORD: staging_audit_write_123
+      AUDIT_READER_PASSWORD: staging_audit_read_123
+    ports: ["127.0.0.1:3011:3001"]
+
+  setup_staging:
+    profiles: ["setup"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["node", "scripts/setup-all.js"]
+    depends_on:
+      postgres_staging: { condition: service_healthy }
+      audit_postgres_staging: { condition: service_healthy }
+    environment:
+      DATABASE_ADMIN_URL: postgresql://minimarket_owner:staging_password_123@postgres_staging:5432/minimarket_db
+      AUDIT_ADMIN_DATABASE_URL: postgresql://minimarket_audit_owner:staging_audit_123@audit_postgres_staging:5432/minimarket_audit
+      DB_RUNTIME_PASSWORD: staging_runtime_123
+      DB_IDENTITY_PASSWORD: staging_identity_123
+      OUTBOX_PASSWORD: staging_outbox_123
+      AUDIT_WRITER_PASSWORD: staging_audit_write_123
+      AUDIT_READER_PASSWORD: staging_audit_read_123
+      ADMIN_INITIAL_USERNAME: admin
+      ADMIN_INITIAL_EMAIL: staging@test.com
+      ADMIN_INITIAL_PASSWORD: StagingAdmin123!
+
+  audit_worker_staging:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["npm", "run", "audit:worker"]
+    restart: unless-stopped
+    depends_on:
+      postgres_staging: { condition: service_healthy }
+      audit_postgres_staging: { condition: service_healthy }
+    environment:
+      OUTBOX_DATABASE_URL: postgresql://minimarket_outbox:staging_outbox_123@postgres_staging:5432/minimarket_db
+      AUDIT_WRITER_DATABASE_URL: postgresql://minimarket_audit_append:staging_audit_write_123@audit_postgres_staging:5432/minimarket_audit
+      AUDIT_HMAC_KEY: staging-hmac-key-no-usar-en-produccion
+
+  ia_service_staging:
+    build:
+      context: ./ia_service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres_staging: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgresql://minimarket_app:staging_runtime_123@postgres_staging:5432/minimarket_db
+      IA_SERVICE_KEY: staging-ia-key-no-usar-en-produccion
+      MODEL_RETRAIN_CRON: "0 2 * * 1"
+      FORECAST_HORIZONS: "7,14,30"
+      BACKEND_URL: http://backend_staging:3001
+    volumes: ["staging_ia_models:/app/models"]
+
+  nginx_staging:
+    image: nginx:alpine
+    restart: unless-stopped
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./frontend/build/web:/usr/share/nginx/html:ro
+    ports: ["8090:80"]
+    depends_on: [backend_staging]
+
+volumes:
+  staging_core_data:
+  staging_audit_data:
+  staging_redis_data:
+  staging_minio_data:
+  staging_ia_models:
