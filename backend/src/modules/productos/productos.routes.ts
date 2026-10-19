@@ -13,6 +13,8 @@ router.post('/',               authenticate, authorize('ADMINISTRADOR'), ctrl.cr
 router.get('/barcode/:codigo', authenticate,                             ctrl.buscarBarcode);
 router.get('/duplicado',       authenticate, authorize('ADMINISTRADOR'), ctrl.duplicado);
 router.post('/:id/reactivar',  authenticate, authorize('ADMINISTRADOR'), ctrl.reactivar);
+router.post('/:id/imagen', authenticate, authorize('ADMINISTRADOR'), upload.single('imagen'), ctrl.imagen);
+router.delete('/:id/imagen', authenticate, authorize('ADMINISTRADOR'), ctrl.imagen);
 router.get('/export',          authenticate, authorize('ADMINISTRADOR'), ctrl.exportar);
 router.post('/import',         authenticate, authorize('ADMINISTRADOR'), upload.single('archivo'), ctrl.importar);
 router.get('/:id',             authenticate,                             ctrl.obtener);

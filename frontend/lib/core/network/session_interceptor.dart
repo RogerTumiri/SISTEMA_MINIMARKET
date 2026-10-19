@@ -81,6 +81,7 @@ class SessionInterceptor extends Interceptor {
       final token=current!=null&&o.headers['Authorization']!='Bearer $current'?current:await refresh();
       if(token==null){handler.next(error);return;}
       o.extra['sessionRetried']=true;o.headers['Authorization']='Bearer $token';
+      if(o.data is FormData)o.data=(o.data as FormData).clone();
       handler.resolve(await dio.fetch(o));
     } on DioException catch(e){handler.next(e);}catch(_){handler.next(error);}
   }

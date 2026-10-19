@@ -59,20 +59,35 @@ async function main() {
     const [otherUnit]=(await fixture.query("INSERT INTO unidades_medida(nombre,simbolo,empresa_id,sucursal_id) VALUES('Unidad prueba','test',$1,$2) RETURNING id",[anotherCompany,anotherBranch])).rows;
     await fixture.query('INSERT INTO productos(nombre,unidad_medida_id,precio_compra,precio_venta,empresa_id,sucursal_id) VALUES($1,$2,1,2,$3,$4)',['Bebida prueba',otherUnit.id,anotherCompany,anotherBranch]);
     console.log('PASS: nombres sin tildes/mayúsculas/espacios, inactivos, rechazo 409, protección SQL y aislamiento entre empresas');
+    let testRole='ADMINISTRADOR';
     const app = express(); app.use(express.json());
     app.use((req:any,_res:any,next:any)=>{
       // Identidad ficticia exclusiva de esta aplicación de pruebas aislada.
-      req.user={id:userId,username:'test',rol:'ADMINISTRADOR',empresaId:company,sucursalId:branch};
+      req.user={id:userId,username:'test',rol:testRole,empresaId:company,sucursalId:branch};
       requestContext.run({requestId:randomUUID(),userId,companyId:company,branchId:branch},next);
     });
     const {businessContext} = require('../src/shared/middleware/business-context.middleware');
-    for (const module of ['ventas','compras','inventario','reportes','proveedores']) app.use('/'+module,businessContext,require('../src/modules/'+module+'/'+module+'.routes').default);
+    for (const module of ['ventas','compras','inventario','reportes','proveedores','productos']) app.use('/'+module,businessContext,require('../src/modules/'+module+'/'+module+'.routes').default);
     app.use(require('../src/shared/middleware/errorHandler.middleware').errorHandler);
     const client = request(app);
     const basket = {items:[{producto_id:products[0].id,cantidad:3},{producto_id:products[1].id,cantidad:4}]};
     const pay = (monto:number)=>client.post('/ventas').send({...basket,pagos:[{metodo_pago:'EFECTIVO',monto}]});
     const first = (await pay(100).expect(201)).body.data;
     assert.equal(Number(first.total),100); assert.equal(Number(first.impuesto_monto),0); assert.equal(first.vuelto,0);
+    testRole='VENDEDOR';
+    const sellerHistory=(await client.get('/ventas?vendedor_id='+randomUUID()).expect(200)).body.data;
+    assert.ok(sellerHistory.some((sale:any)=>sale.id===first.id));
+    await client.post('/ventas/'+first.id+'/anular').send({motivo:'No permitido'}).expect(403);
+    await client.post('/productos/'+products[0].id+'/imagen').expect(403);
+    testRole='ADMINISTRADOR';
+    const photo=await require('sharp')({create:{width:1600,height:1200,channels:3,background:'#3b6ff0'}}).jpeg().toBuffer();
+    const photographed=(await client.post('/productos/'+products[0].id+'/imagen').attach('imagen',photo,'producto.jpg').expect(200)).body.data;
+    assert.ok(photographed.imagen_url.startsWith('/uploads/img/productos/'+company+'/'));
+    assert.ok(photographed.imagen_bytes<=150*1024);
+    assert.equal((await client.get('/productos/'+products[0].id).expect(200)).body.data.imagen_url,photographed.imagen_url);
+    await client.delete('/productos/'+products[0].id+'/imagen').expect(200);
+    assert.equal((await client.get('/productos/'+products[0].id).expect(200)).body.data.imagen_url,null);
+    console.log('PASS: historial del vendedor tras vender, permisos de anulación, carga y eliminación de foto persistida');
     const second = (await pay(200).expect(201)).body.data;
     assert.equal(Number(second.total),100); assert.equal(second.vuelto,100);
     await pay(99).expect(400);

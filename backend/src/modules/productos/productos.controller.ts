@@ -3,6 +3,7 @@ import { ProductosService } from './productos.service';
 import { AuthRequest } from '@shared/middleware/authenticate.middleware';
 import { successResponse, AppError } from '@shared/utils/AppError';
 import Joi from 'joi';
+import { saveProductImage, removeProductImage } from './product-images';
 
 const svc = new ProductosService();
 
@@ -24,6 +25,19 @@ const productoSchema = Joi.object({
 });
 
 export class ProductosController {
+  imagen = async(req:AuthRequest,res:Response,next:NextFunction)=>{
+    let newUrl:string|undefined;
+    try {
+      await svc.obtener(req.params.id);
+      if(req.method!=='DELETE'&&!req.file)throw new AppError('IMAGEN_REQUERIDA','Selecciona una foto',400);
+      const saved=req.method==='DELETE'?null:await saveProductImage(req.file!.buffer,req.user!.empresaId);
+      newUrl=saved?.url;
+      const result=await svc.imagen(req.params.id,newUrl||null);
+      // businessContext envía JSON únicamente después de confirmar la transacción.
+      res.once('finish',()=>{void removeProductImage(res.statusCode<400?result.previous:newUrl).catch(()=>{});});
+      return successResponse(res,{...result.producto,imagen_bytes:saved?.bytes},'Foto actualizada');
+    }catch(e){await removeProductImage(newUrl).catch(()=>{});next(e);}
+  };
   duplicado = async (req:Request,res:Response,next:NextFunction)=>{
     try{
       const {error,value}=Joi.object({nombre:Joi.string().trim().min(1).max(200).required(),excludeId:Joi.string().uuid()}).validate(req.query);

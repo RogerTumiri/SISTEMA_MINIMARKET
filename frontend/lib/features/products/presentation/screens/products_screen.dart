@@ -1,3 +1,4 @@
+import '../../../../core/widgets/product_card.dart';
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,7 +10,9 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../auth/providers/auth_provider.dart';
 import '../../../auth/models/auth_state.dart';
 
-final productsListProvider = NotifierProvider.autoDispose<_ProductsNotifier, _ProductsState>(_ProductsNotifier.new);
+final productsListProvider =
+    NotifierProvider.autoDispose<_ProductsNotifier, _ProductsState>(
+        _ProductsNotifier.new);
 
 class _ProductsState {
   final bool loading;
@@ -17,7 +20,12 @@ class _ProductsState {
   final int total;
   final int page;
   final String? error;
-  const _ProductsState({this.loading = true, this.items = const [], this.total = 0, this.page = 1, this.error});
+  const _ProductsState(
+      {this.loading = true,
+      this.items = const [],
+      this.total = 0,
+      this.page = 1,
+      this.error});
 }
 
 class _ProductsNotifier extends Notifier<_ProductsState> {
@@ -30,7 +38,9 @@ class _ProductsNotifier extends Notifier<_ProductsState> {
   _ProductsState build() {
     ref.onDispose(() => _debounce?.cancel());
     ref.listen(businessRevisionProvider, (_, __) => load(page: state.page));
-    Future.microtask(() { if (ref.mounted) load(); });
+    Future.microtask(() {
+      if (ref.mounted) load();
+    });
     return const _ProductsState();
   }
 
@@ -39,17 +49,28 @@ class _ProductsNotifier extends Notifier<_ProductsState> {
 
   Future<void> load({int page = 1}) async {
     final request = ++_request;
-    state = _ProductsState(loading: true, items: state.items, total: state.total, page: page);
+    state = _ProductsState(
+        loading: true, items: state.items, total: state.total, page: page);
     try {
-      final resp = await ref.read(dioProvider).get(ApiConstants.productos, queryParameters: {
-        'page': page, 'limit': 25, if (_search.isNotEmpty) 'search': _search,
+      final resp = await ref
+          .read(dioProvider)
+          .get(ApiConstants.productos, queryParameters: {
+        'page': page,
+        'limit': 25,
+        if (_search.isNotEmpty) 'search': _search,
         if (_stockBajo) 'stockBajo': 'true',
       });
       if (!ref.mounted || request != _request) return;
-      state = _ProductsState(loading: false,
-        items: List<Map<String, dynamic>>.from(resp.data['data'] as List),
-        total: (resp.data['meta']['total'] as num).toInt(), page: page);
-    } catch (e) { if (ref.mounted && request == _request) state = _ProductsState(loading: false, error: e.toString()); }
+      state = _ProductsState(
+          loading: false,
+          items: List<Map<String, dynamic>>.from(resp.data['data'] as List),
+          total: (resp.data['meta']['total'] as num).toInt(),
+          page: page);
+    } catch (e) {
+      if (ref.mounted && request == _request) {
+        state = _ProductsState(loading: false, error: e.toString());
+      }
+    }
   }
 
   void setSearch(String q) {
@@ -58,18 +79,26 @@ class _ProductsNotifier extends Notifier<_ProductsState> {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 250), () => load());
   }
-  void toggleStockBajo() { _stockBajo = !_stockBajo; load(); }
+
+  void toggleStockBajo() {
+    _stockBajo = !_stockBajo;
+    load();
+  }
 }
 
 class ProductsScreen extends ConsumerStatefulWidget {
   const ProductsScreen({super.key});
-  @override ConsumerState<ProductsScreen> createState() => _ProductsScreenState();
+  @override
+  ConsumerState<ProductsScreen> createState() => _ProductsScreenState();
 }
 
 class _ProductsScreenState extends ConsumerState<ProductsScreen> {
   final _searchCtrl = TextEditingController();
   @override
-  void dispose() { _searchCtrl.dispose(); super.dispose(); }
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -84,147 +113,216 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
       body: Column(children: [
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          decoration:  BoxDecoration(color: context.colors.surface, border: Border(bottom: BorderSide(color: context.colors.border))),
-          child: LayoutBuilder(builder: (_, box) => Wrap(spacing: 12, runSpacing: 12, children: [
-            SizedBox(width: compact ? box.maxWidth : box.maxWidth - (isAdmin ? 330 : 150), child: Container(
-              decoration: BoxDecoration(color: context.colors.background, borderRadius: BorderRadius.circular(12), border: Border.all(color: context.colors.border)),
-              child: TextField(controller: _searchCtrl,
-                decoration: const InputDecoration(hintText: 'Buscar productos...', prefixIcon: Icon(Icons.search, size: 20),
-                  border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12), isDense: true, filled: false),
-                onChanged: notifier.setSearch))),
-            _FilterChip(label: 'Stock Bajo', selected: false, onTap: () => notifier.toggleStockBajo()),
-            if (isAdmin) ElevatedButton.icon(icon: const Icon(Icons.add, size: 18), label: const Text('Nuevo Producto'),
-              onPressed: () => context.go('/products/new')),
-          ])),
+          decoration: BoxDecoration(
+              color: context.colors.surface,
+              border: Border(bottom: BorderSide(color: context.colors.border))),
+          child: LayoutBuilder(
+              builder: (_, box) => Wrap(spacing: 12, runSpacing: 12, children: [
+                    SizedBox(
+                        width: compact
+                            ? box.maxWidth
+                            : box.maxWidth - (isAdmin ? 330 : 150),
+                        child: Container(
+                            decoration: BoxDecoration(
+                                color: context.colors.background,
+                                borderRadius: BorderRadius.circular(12),
+                                border:
+                                    Border.all(color: context.colors.border)),
+                            child: TextField(
+                                controller: _searchCtrl,
+                                decoration: const InputDecoration(
+                                    hintText: 'Buscar productos...',
+                                    prefixIcon: Icon(Icons.search, size: 20),
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    contentPadding: EdgeInsets.symmetric(
+                                        horizontal: 16, vertical: 12),
+                                    isDense: true,
+                                    filled: false),
+                                onChanged: notifier.setSearch))),
+                    _FilterChip(
+                        label: 'Stock Bajo',
+                        selected: false,
+                        onTap: () => notifier.toggleStockBajo()),
+                    if (isAdmin)
+                      ElevatedButton.icon(
+                          icon: const Icon(Icons.add, size: 18),
+                          label: const Text('Nuevo Producto'),
+                          onPressed: () => context.go('/products/new')),
+                  ])),
         ),
-        if (!compact) Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10), color: context.colors.background,
-          child:  Row(children: [
-            SizedBox(width: 50),
-            Expanded(flex: 3, child: Text('PRODUCTO', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: context.colors.textHint, letterSpacing: 0.8))),
-            Expanded(flex: 2, child: Text('CATEGORÍA', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: context.colors.textHint, letterSpacing: 0.8))),
-            Expanded(flex: 1, child: Text('PRECIO', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: context.colors.textHint, letterSpacing: 0.8))),
-            SizedBox(width: 120, child: Text('STOCK', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: context.colors.textHint, letterSpacing: 0.8))),
-            SizedBox(width: 48),
-          ])),
-        if (state.loading && state.items.isNotEmpty) const LinearProgressIndicator(minHeight: 2),
+        if (state.loading && state.items.isNotEmpty)
+          const LinearProgressIndicator(minHeight: 2),
         Expanded(
-          child: state.loading && state.items.isEmpty ? const Center(child: CircularProgressIndicator())
-              : state.error != null ? Center(child: Text('Error: ${state.error}', style: const TextStyle(color: AppColors.error)))
-              : state.items.isEmpty ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Container(width: 72, height: 72, decoration: BoxDecoration(color: context.colors.primary50, borderRadius: BorderRadius.circular(20)),
-                    child: const Icon(Icons.inventory_2_outlined, color: AppColors.primary, size: 36)),
-                  const SizedBox(height: 16),
-                  const Text('No se encontraron productos', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
-                  const SizedBox(height: 6),
-                   Text('Agrega tu primer producto con el botón "Nuevo Producto"',
-                    style: TextStyle(color: context.colors.textHint, fontSize: 13), textAlign: TextAlign.center),
-                ]))
-              : ListView.separated(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  itemCount: state.items.length, separatorBuilder: (_, __) => const SizedBox(height: 6),
-                  itemBuilder: (_, i) {
-                    final p = state.items[i];
-                    final stock = (p['stock_actual'] as num).toDouble();
-                    final stockMin = (p['stock_minimo'] as num).toDouble();
-                    final criticoColor = stock <= 0 ? AppColors.stockCritico : stock <= stockMin ? AppColors.stockBajo : AppColors.stockNormal;
-                    return Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(12), boxShadow: cardShadow),
-                      child: Row(children: [
-                        Container(width: 38, height: 38,
-                          decoration: BoxDecoration(color: context.colors.primary50, borderRadius: BorderRadius.circular(10)),
-                          child: const Icon(Icons.inventory_2_outlined, color: AppColors.primary, size: 18)),
-                        const SizedBox(width: 12),
-                        Expanded(flex: 3, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(p['nombre'] as String, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                          if (p['codigo_barras'] != null && (p['codigo_barras'] as String).isNotEmpty)
-                            Text(p['codigo_barras'] as String, style:  TextStyle(fontSize: 11, color: context.colors.textHint)),
-                          if (compact) ...[
-                            const SizedBox(height: 6),
-                            Text('Bs. ${p['precio_venta']} · Stock: $stock',
-                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                            Text(stock <= 0 ? 'Sin stock' : stock <= stockMin ? 'Stock bajo' : 'Stock disponible',
-                              style:  TextStyle(fontSize: 12, color: context.colors.textSecondary)),
-                          ],
-                        ])),
-                        if (!compact) Expanded(flex: 2, child: Text(p['categoria']?['nombre'] as String? ?? 'Sin categoría',
-                          style:  TextStyle(fontSize: 13, color: context.colors.textSecondary))),
-                        if (!compact) Expanded(flex: 1, child: Text('Bs. ${p['precio_venta']}',
-                          style:  TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.colors.textPrimary))),
-                        if (!compact) SizedBox(width: 120, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(color: criticoColor.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(20)),
-                            child: Text(stock <= 0 ? 'Sin stock' : stock <= stockMin ? 'Stock bajo' : 'Normal',
-                              style: TextStyle(color: criticoColor, fontSize: 11, fontWeight: FontWeight.w700))),
-                          const SizedBox(height: 2),
-                          Text('$stock / Mín: $stockMin', style:  TextStyle(fontSize: 11, color: context.colors.textHint)),
-                        ])),
-                        if (isAdmin) PopupMenuButton(
-                          icon:  Icon(Icons.more_vert, color: context.colors.textHint, size: 18),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          itemBuilder: (_) => [
-                             PopupMenuItem(value: 'edit', child: Row(children: [
-                              Icon(Icons.edit_outlined, size: 16, color: context.colors.textSecondary), SizedBox(width: 8), Text('Editar')])),
-                            const PopupMenuItem(value: 'delete', child: Row(children: [
-                              Icon(Icons.delete_outlined, size: 16, color: AppColors.error), SizedBox(width: 8),
-                              Text('Eliminar', style: TextStyle(color: AppColors.error))])),
-                          ],
-                          onSelected: (v) async {
-                            if (v == 'edit') { context.go('/products/${p['id']}/edit'); }
-                            if (v == 'delete') {
-                              final confirmed = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                title: const Text('Confirmar eliminación'),
-                                content: Text('¿Eliminar "${p['nombre']}"?'),
-                                actions: [
-                                  TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
-                                  ElevatedButton(onPressed: () => Navigator.pop(context, true),
-                                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.error), child: const Text('Eliminar')),
-                                ]));
-                              if (confirmed == true) {
-                                try { await ref.read(dioProvider).delete('${ApiConstants.productos}/${p['id']}'); notifier.load(); } catch (_) {}
-                              }
-                            }
-                          }),
-                      ]));
-                  })),
+            child: state.loading && state.items.isEmpty
+                ? const Center(child: CircularProgressIndicator())
+                : state.error != null
+                    ? Center(
+                        child: Text('Error: ${state.error}',
+                            style: const TextStyle(color: AppColors.error)))
+                    : state.items.isEmpty
+                        ? Center(
+                            child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                Container(
+                                    width: 72,
+                                    height: 72,
+                                    decoration: BoxDecoration(
+                                        color: context.colors.primary50,
+                                        borderRadius:
+                                            BorderRadius.circular(20)),
+                                    child: const Icon(
+                                        Icons.inventory_2_outlined,
+                                        color: AppColors.primary,
+                                        size: 36)),
+                                const SizedBox(height: 16),
+                                const Text('No se encontraron productos',
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 16)),
+                                const SizedBox(height: 6),
+                                Text(
+                                    'Agrega tu primer producto con el botón "Nuevo Producto"',
+                                    style: TextStyle(
+                                        color: context.colors.textHint,
+                                        fontSize: 13),
+                                    textAlign: TextAlign.center),
+                              ]))
+                        : ProductGrid(
+                            items: state.items,
+                            builder: (p) => ProductCard(
+                                product: p,
+                                onTap: isAdmin
+                                    ? () =>
+                                        context.go('/products/${p['id']}/edit')
+                                    : null,
+                                onAction: isAdmin
+                                    ? (action) async {
+                                        if (action == 'edit') {
+                                          context
+                                              .go('/products/${p['id']}/edit');
+                                          return;
+                                        }
+                                        final confirmed = await showDialog<
+                                                bool>(
+                                            context: context,
+                                            builder: (dialog) => AlertDialog(
+                                                    title: const Text(
+                                                        'Confirmar eliminación'),
+                                                    content: Text(
+                                                        '¿Eliminar "${p['nombre']}"?'),
+                                                    actions: [
+                                                      TextButton(
+                                                          onPressed: () =>
+                                                              Navigator.pop(
+                                                                  dialog,
+                                                                  false),
+                                                          child: const Text(
+                                                              'Cancelar')),
+                                                      FilledButton(
+                                                          onPressed: () =>
+                                                              Navigator.pop(
+                                                                  dialog, true),
+                                                          child: const Text(
+                                                              'Eliminar'))
+                                                    ]));
+                                        if (confirmed == true) {
+                                          try {
+                                            await ref.read(dioProvider).delete(
+                                                '${ApiConstants.productos}/${p['id']}');
+                                            notifier.load(page: state.page);
+                                          } catch (_) {
+                                            if (context.mounted) {
+                                              ScaffoldMessenger.of(context)
+                                                  .showSnackBar(const SnackBar(
+                                                      content: Text(
+                                                          'No se pudo eliminar el producto.')));
+                                            }
+                                          }
+                                        }
+                                      }
+                                    : null))),
         if (state.total > 25)
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            decoration:  BoxDecoration(color: context.colors.surface, border: Border(top: BorderSide(color: context.colors.border))),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Text('${state.total} productos en total', style:  TextStyle(color: context.colors.textSecondary, fontSize: 13)),
-            ])),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              decoration: BoxDecoration(
+                  color: context.colors.surface,
+                  border:
+                      Border(top: BorderSide(color: context.colors.border))),
+              child:
+                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                IconButton(
+                    tooltip: 'Página anterior',
+                    onPressed: state.page > 1 && !state.loading
+                        ? () => notifier.load(page: state.page - 1)
+                        : null,
+                    icon: const Icon(Icons.chevron_left)),
+                Text('${state.total} productos · Página ${state.page}',
+                    style: TextStyle(
+                        color: context.colors.textSecondary, fontSize: 13)),
+                IconButton(
+                    tooltip: 'Página siguiente',
+                    onPressed: state.page * 25 < state.total && !state.loading
+                        ? () => notifier.load(page: state.page + 1)
+                        : null,
+                    icon: const Icon(Icons.chevron_right)),
+              ])),
       ]),
     );
   }
 }
 
 class _FilterChip extends StatefulWidget {
-  final String label; final bool selected; final VoidCallback onTap;
-  const _FilterChip({required this.label, required this.selected, required this.onTap});
-  @override State<_FilterChip> createState() => _FilterChipState();
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _FilterChip(
+      {required this.label, required this.selected, required this.onTap});
+  @override
+  State<_FilterChip> createState() => _FilterChipState();
 }
 
 class _FilterChipState extends State<_FilterChip> {
   late bool _selected;
-  @override void initState() { super.initState(); _selected = widget.selected; }
+  @override
+  void initState() {
+    super.initState();
+    _selected = widget.selected;
+  }
+
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: () { setState(() => _selected = !_selected); widget.onTap(); },
-      child: AnimatedContainer(duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(color: _selected ? context.colors.primary50 : context.colors.surface,
-          borderRadius: BorderRadius.circular(12), border: Border.all(color: _selected ? AppColors.primary : context.colors.border)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.filter_list, size: 16, color: _selected ? AppColors.primary : context.colors.textHint),
-          const SizedBox(width: 6),
-          Text(widget.label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500,
-            color: _selected ? AppColors.primary : context.colors.textSecondary)),
-        ])));
+        onTap: () {
+          setState(() => _selected = !_selected);
+          widget.onTap();
+        },
+        child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+                color: _selected
+                    ? context.colors.primary50
+                    : context.colors.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                    color:
+                        _selected ? AppColors.primary : context.colors.border)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.filter_list,
+                  size: 16,
+                  color:
+                      _selected ? AppColors.primary : context.colors.textHint),
+              const SizedBox(width: 6),
+              Text(widget.label,
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: _selected
+                          ? AppColors.primary
+                          : context.colors.textSecondary)),
+            ])));
   }
 }

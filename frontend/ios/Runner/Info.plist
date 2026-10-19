@@ -3,7 +3,9 @@
 <plist version="1.0">
 <dict>
     <key>NSCameraUsageDescription</key>
-    <string>MiniMarket usa la cámara para leer códigos de barras de productos.</string>
+    <string>MiniMarket usa la cámara para leer códigos de barras y fotografiar productos.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>MiniMarket permite elegir una foto para identificar cada producto.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

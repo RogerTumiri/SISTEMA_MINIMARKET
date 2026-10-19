@@ -123,7 +123,7 @@ router.get('/ajustes', authenticate, authorize('ADMINISTRADOR'),
       });
       const mapped = data.map(m => ({
         id: m.id,
-        producto: m.producto ? { id: m.producto.id, nombre: m.producto.nombre } : null,
+        producto: m.producto ? { id: m.producto.id, nombre: m.producto.nombre, imagen_url: m.producto.imagen_url } : null,
         tipo: Number(m.cantidad_cambio) >= 0 ? 'ENTRADA' : 'SALIDA',
         cantidad: Math.abs(Number(m.cantidad_cambio)),
         motivo: m.observacion || m.tipo_movimiento,

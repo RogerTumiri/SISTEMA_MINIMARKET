@@ -129,6 +129,7 @@ async function bootstrap(): Promise<void> {
   });
 
   // ─── Static files (uploads) ────────────────────────────────
+  app.use('/uploads/img', express.static(path.join(__dirname, '../uploads/img'),{maxAge:'1y',immutable:true}));
   app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
   // ─── Rutas API ────────────────────────────────────────────

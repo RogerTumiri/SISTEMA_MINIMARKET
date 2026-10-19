@@ -21,6 +21,13 @@ export class ProductosService {
   private repo = AppDataSource.getRepository(Producto);
   private movRepo = AppDataSource.getRepository(MovimientoInventario);
 
+  async imagen(id:string,url:string|null) {
+    const p=await this.obtenerEntidad(id);
+    const previous=p.imagen_url;
+    await this.repo.update(id,{imagen_url:url as any});
+    return {previous,producto:await this.obtener(id)};
+  }
+
   async duplicado(nombre:string,excludeId?:string) {
     const [found]=await AppDataSource.query('SELECT * FROM find_product_duplicate($1,$2)',[nombre,excludeId||null]);
     return found || null;

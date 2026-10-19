@@ -1,3 +1,4 @@
+import '../../../../core/widgets/product_card.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/widgets/expiry_notifications.dart';
 import 'package:flutter/material.dart';
@@ -107,18 +108,7 @@ class _AjustesTab extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(14),
                       boxShadow: cardShadow),
                   child: Row(children: [
-                    Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                            color: tipoColor.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(10)),
-                        child: Icon(
-                            isPositivo
-                                ? Icons.add_circle_outline
-                                : Icons.remove_circle_outline,
-                            color: tipoColor,
-                            size: 20)),
+                    ProductPhoto(url:a['producto']?['imagen_url'] as String?,size:40),
                     const SizedBox(width: 14),
                     Expanded(
                         child: Column(

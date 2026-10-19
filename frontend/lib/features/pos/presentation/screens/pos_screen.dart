@@ -1,3 +1,4 @@
+import '../../../../core/widgets/product_card.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'dart:async';
@@ -17,6 +18,7 @@ class CartItem {
   final String productoId;
   final String nombre;
   final String? codigoBarras;
+  final String? imagenUrl;
   final double precioUnitario;
   final double precioCosto;
   double cantidad;
@@ -26,6 +28,7 @@ class CartItem {
       {required this.productoId,
       required this.nombre,
       this.codigoBarras,
+      this.imagenUrl,
       required this.precioUnitario,
       required this.precioCosto,
       this.cantidad = 1,
@@ -61,6 +64,8 @@ class CartNotifier extends Notifier<List<CartItem>> {
             productoId: state[idx].productoId,
             nombre: state[idx].nombre,
             codigoBarras: state[idx].codigoBarras,
+            imagenUrl: state[idx].imagenUrl,
+            descuentoItem: state[idx].descuentoItem,
             precioUnitario: state[idx].precioUnitario,
             precioCosto: state[idx].precioCosto,
             cantidad: state[idx].cantidad + 1),
@@ -82,6 +87,8 @@ class CartNotifier extends Notifier<List<CartItem>> {
                 productoId: i.productoId,
                 nombre: i.nombre,
                 codigoBarras: i.codigoBarras,
+                imagenUrl: i.imagenUrl,
+                descuentoItem: i.descuentoItem,
                 precioUnitario: i.precioUnitario,
                 precioCosto: i.precioCosto,
                 cantidad: qty)
@@ -387,6 +394,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
           productoId: prod['id'] as String,
           nombre: prod['nombre'] as String,
           codigoBarras: prod['codigo_barras'] as String?,
+          imagenUrl: prod['imagen_url'] as String?,
           precioUnitario: toDouble(prod['precio_venta']),
           precioCosto: toDouble(prod['precio_costo']),
         ));
@@ -659,28 +667,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                   prefixIcon: Icon(Icons.search)),
               onChanged: _queueSearch),
           if (_searchResults.isNotEmpty)
-            Container(
-                margin: const EdgeInsets.only(top: 4),
-                decoration: BoxDecoration(
-                    color: context.colors.surface,
-                    border: Border.all(color: context.colors.border),
-                    borderRadius: BorderRadius.circular(10),
-                    boxShadow: const [
-                      BoxShadow(color: Colors.black12, blurRadius: 8)
-                    ]),
-                child: ListView(
-                    shrinkWrap: true,
-                    children: _searchResults
-                        .map((p) => ListTile(
-                            title: Text(p['nombre'] as String),
-                            subtitle: Text(
-                                'Bs. ${p['precio_venta']} · Stock: ${p['stock_actual']}'),
-                            trailing: IconButton(
-                                icon: const Icon(Icons.add_circle,
-                                    color: AppColors.primary),
-                                onPressed: () => _addToCart(p)),
-                            onTap: () => _addToCart(p)))
-                        .toList())),
+            ProductGrid(items:_searchResults,shrinkWrap:true,builder:(p)=>ProductCard(product:p,onTap:()=>_addToCart(p))),
         ]));
 
     Widget cartPanel = Container(
@@ -725,9 +712,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                       itemBuilder: (_, i) {
                         final item = cart[i];
                         return ListTile(
-                            title: Text(item.nombre,
+                            title: Row(children:[ProductPhoto(url:item.imagenUrl,size:32),const SizedBox(width:6),Expanded(child:Text(item.nombre,
                                 style: const TextStyle(
-                                    fontWeight: FontWeight.w500, fontSize: 13)),
+                                    fontWeight: FontWeight.w500, fontSize: 13),maxLines:2,overflow:TextOverflow.ellipsis))]),
                             subtitle: Text(
                                 'Bs. ${item.precioUnitario.toStringAsFixed(2)} c/u'),
                             leading: IconButton(

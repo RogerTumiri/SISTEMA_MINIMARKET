@@ -10,6 +10,10 @@ export function errorHandler(
   _next: NextFunction
 ): void {
   const requestId = requestContext.getStore()?.requestId;
+  if(err.name==='MulterError'){
+    res.status(err.code==='LIMIT_FILE_SIZE'?413:400).json({success:false,error:{code:err.code,message:err.code==='LIMIT_FILE_SIZE'?'La imagen supera 5 MB':'Archivo no válido'}});
+    return;
+  }
 
   if (err instanceof AppError) {
     logger.warn(`[${err.code}] ${err.message}`, {
