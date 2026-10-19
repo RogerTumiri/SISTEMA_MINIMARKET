@@ -46,3 +46,9 @@ Archivos: productos.service.ts, productos.controller.ts, productos.routes.ts, er
 Resultados: backend 22/22; Flutter 67/67. Integración PostgreSQL aprobada: nombre acentuado, espacios, inactivos, 409, rechazo SQL directo y nombres iguales permitidos entre empresas distintas; ventas nocturnas, vuelto, compras, lotes y kardex continúan funcionando. Respaldo comercial 236286 bytes y auditoría 86930 bytes, legibles por pg_restore --list. Migración 011 aplicada sin fusionar ni borrar datos.
 
 Verificación manual: escribir «  COCA   CÓLA » en Nuevo producto; comprobar aviso y botón Crear deshabilitado. Editar un producto sin cambiar su nombre; comprobar que puede guardarse. Intentar POST directo duplicado: 409. Revisar propuesta de fusión antes de habilitar el índice final.
+
+### Resolución posterior autorizada
+
+El usuario canceló la fusión y pidió borrar el producto más reciente. Se verificaron fechas: 123456 se creó el 18/10/2026 a las 02:15 UTC; 777 a las 23:00 UTC. Después de un nuevo respaldo se retiró 777 mediante baja lógica (activo=false, deleted_at), conservando compras, lotes y movimientos para trazabilidad. Se mantuvo 123456 con stock 126, precio 20 y costo 18,95. No se sumaron existencias ni se modificaron precios.
+
+El índice único productos_nombre_empresa quedó APLICADO con la migración 012 sobre registros no retirados; incluye productos inactivos, que reservan su nombre. El trigger y la consulta también detectan los retirados para proponer reactivación. La propuesta de fusión quedó cancelada. Reversión SQL disponible; las migraciones nunca borran filas. Integración comercial, backend 22/22 y Flutter 67/67 aprobados nuevamente.

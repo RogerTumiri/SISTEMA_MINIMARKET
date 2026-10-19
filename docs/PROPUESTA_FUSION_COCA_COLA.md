@@ -1,6 +1,6 @@
 # Fusión preparada para revisión
 
-Estado: diagnóstico realizado; no ejecutada. El usuario confirmó que se trata del mismo producto y autorizó preparar la fusión.
+Estado: propuesta CANCELADA por instrucción posterior del usuario. Se autorizó retirar el registro creado más recientemente (777) y conservar el anterior (123456), sin fusionar existencias ni precios. Este documento conserva la propuesta descartada como referencia del diagnóstico.
 
 | Registro | Código | Stock | Costo | Precio | Ventas |
 |---|---|---:|---:|---:|---:|
