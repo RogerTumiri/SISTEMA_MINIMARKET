@@ -1,0 +1,12 @@
+digraph G {
+graph [rankdir=LR, bgcolor="white", pad="0.3", nodesep="0.45", ranksep="0.65", fontname="Arial", fontsize=20, compound=true, ];
+node [fontname="Arial", fontsize=17, fontcolor="#1A1F36", color="#1A3A8F", penwidth=1.3, style="filled", fillcolor="#EBF0FE", shape=box, margin="0.16,0.1"];
+edge [fontname="Arial", fontsize=13, color="#5A6478", fontcolor="#5A6478", penwidth=1.2, arrowsize=0.7];
+inicio [label="", shape=point, fillcolor="#1A1F36"];
+ok [label="COMPLETADA", shape=box, style="rounded,filled"];
+no [label="ANULADA", shape=box, style="rounded,filled"];
+fin [label="", shape=doublecircle, width=".18", height=".18", fixedsize="true", fillcolor="#1A1F36"];
+inicio -> ok [label="crearVenta()\nvalidaciones y COMMIT"];
+ok -> no [label="anular() · administrador\nmotivo + devolución de existencias"];
+no -> fin [label=""];
+}

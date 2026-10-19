@@ -1,0 +1,53 @@
+digraph G {
+graph [rankdir=TB, bgcolor="white", pad="0.3", nodesep="0.45", ranksep="0.65", fontname="Arial", fontsize=20, compound=true, ];
+node [fontname="Arial", fontsize=17, fontcolor="#1A1F36", color="#1A3A8F", penwidth=1.3, style="filled", fillcolor="#EBF0FE", shape=box, margin="0.16,0.1"];
+edge [fontname="Arial", fontsize=13, color="#5A6478", fontcolor="#5A6478", penwidth=1.2, arrowsize=0.7];
+
+subgraph cluster_presentacion { label="Capa de presentación"; color="#BDD0FA"; style="rounded";
+ web [label="Flutter Web
+Navegador",shape=component]; movil [label="Flutter Android
+Aplicación móvil",shape=component]; {rank=same;web;movil;}
+}
+subgraph cluster_api { label="Capa de aplicación · Node.js / Express"; color="#3B6FF0"; style="rounded";
+ rutas [label="Rutas y controladores
+REST /api/v1"];
+ negocio [label="Servicios y módulos
+Lógica de negocio"];
+ acceso [label="TypeORM / SQL
+Contexto empresa y sucursal"];
+ identidad [label="Autenticación
+Contraseña + TOTP"];
+ socket [label="Socket.IO
+Evento venta.nueva",shape=component];
+ rutas -> negocio -> acceso; rutas -> identidad;
+ negocio -> socket [label="al finalizar respuesta"];
+}
+subgraph cluster_datos { label="Capa de persistencia"; color="#BDD0FA"; style="rounded";
+ core [label="PostgreSQL · minimarket_db
+Datos comerciales + identidad
+RLS por empresa y sucursal",shape=cylinder];
+ auditdb [label="PostgreSQL · minimarket_audit
+audit_events",shape=cylinder];
+ archivos [label="Disco del backend
+uploads/qr + img/productos",shape=folder];
+ {rank=same; core;auditdb;archivos;}
+}
+subgraph cluster_servicios { label="Servicios de apoyo"; color="#BDD0FA"; style="rounded";
+ ia [label="Python / FastAPI
+Prophet · ARIMA · respaldos",shape=component];
+ worker [label="Worker de auditoría
+Outbox → cadena firmada",shape=component];
+ redis [label="Redis
+Conexión y ping al arranque",shape=cylinder,style="filled,dashed",fillcolor="#F5F7FB"];
+}
+web -> rutas [label="HTTP / JSON"]; movil -> rutas [label="HTTP / JSON"];
+acceso -> core [label="cuenta comercial"];
+identidad -> core [label="cuenta de identidad"];
+rutas -> ia [label="HTTP + clave de servicio
+y ámbito de empresa"];
+ia -> core [label="SQLAlchemy"];
+core -> worker [label="audit_outbox"]; worker -> auditdb [label="audit_append"];
+rutas -> auditdb [label="lector exclusivo de auditoría"];
+rutas -> archivos [label="QR + fotos WebP / miniaturas"];
+rutas -> redis [style=dashed,label="disponibilidad"];
+}

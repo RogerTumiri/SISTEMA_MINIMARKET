@@ -1,0 +1,31 @@
+digraph G {
+graph [rankdir=TB, bgcolor="white", pad="0.3", nodesep="0.45", ranksep="0.65", fontname="Arial", fontsize=20, compound=true, ranksep="0.15", nodesep="0.25"];
+node [fontname="Arial", fontsize=17, fontcolor="#1A1F36", color="#1A3A8F", penwidth=1.3, style="filled", fillcolor="#EBF0FE", shape=box, margin="0.16,0.1"];
+edge [fontname="Arial", fontsize=13, color="#5A6478", fontcolor="#5A6478", penwidth=1.2, arrowsize=0.7];
+start [label="Inicio por producto", shape=oval];
+extract [label="Extraer hasta 365 días de ventas\ny completar fechas faltantes", shape=box];
+length [label="¿Al menos 14 días?", shape=diamond];
+prophet [label="Intentar Prophet\nsi está disponible", shape=box];
+p_ok [label="¿Prophet exitoso?", shape=diamond];
+arima1 [label="Intentar ARIMA(1,1,1)", shape=box];
+compare [label="Si ARIMA es válido:\nelegir menor MAPE\nSi falla: conservar Prophet", shape=box];
+arima2 [label="Intentar ARIMA(1,1,1)", shape=box];
+a_ok [label="¿ARIMA exitoso?", shape=diamond];
+media [label="Media móvil ponderada\nNaive cuando no hay datos", shape=box];
+metrics [label="Resultado: horizontes 7, 14 y 30\nMAE, MAPE, RMSE y confianza", shape=box];
+end [label="Guardar predicciones y evaluar recompra", shape=oval];
+start -> extract [label=""];
+extract -> length [label=""];
+length -> prophet [label="Sí"];
+length -> media [label="No"];
+prophet -> p_ok [label=""];
+p_ok -> arima1 [label="Sí"];
+arima1 -> compare [label=""];
+compare -> metrics [label=""];
+p_ok -> arima2 [label="No"];
+arima2 -> a_ok [label=""];
+a_ok -> metrics [label="Sí"];
+a_ok -> media [label="No"];
+media -> metrics [label=""];
+metrics -> end [label=""];
+}

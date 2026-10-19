@@ -1,0 +1,1906 @@
+{
+  "ajustes_inventario": {
+    "cols": {
+      "id": "uuid",
+      "usuario_id": "uuid",
+      "producto_id": "uuid",
+      "stock_sistema": "numeric(12,3)",
+      "stock_fisico": "numeric(12,3)",
+      "diferencia": "numeric(12,3)",
+      "motivo": "text",
+      "created_at": "timestamptz",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "usuario_id"
+        ],
+        "usuarios",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "producto_id"
+        ],
+        "productos",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "usuario_id"
+        ],
+        "usuarios",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "producto_id"
+        ],
+        "productos",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "audit_outbox": {
+    "cols": {
+      "id": "uuid",
+      "usuario_id": "uuid",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid",
+      "solicitud_id": "uuid",
+      "ocurrido_en": "timestamptz",
+      "accion": "varchar(100)",
+      "recurso": "varchar(80)",
+      "recurso_id": "text",
+      "payload": "jsonb",
+      "entregado_en": "timestamptz"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [],
+    "db": "core"
+  },
+  "auditoria": {
+    "cols": {
+      "id": "uuid",
+      "usuario_id": "uuid",
+      "username": "varchar(50)",
+      "accion": "varchar(100)",
+      "modulo": "varchar(50)",
+      "recurso_id": "varchar(100)",
+      "datos_anteriores": "jsonb",
+      "datos_nuevos": "jsonb",
+      "ip_address": "inet",
+      "user_agent": "text",
+      "created_at": "timestamptz"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "usuario_id"
+        ],
+        "usuarios",
+        [
+          "id"
+        ],
+        true
+      ]
+    ],
+    "db": "core"
+  },
+  "auth_challenges": {
+    "cols": {
+      "id": "uuid",
+      "usuario_id": "uuid",
+      "token_hash": "character(64)",
+      "secret_encrypted": "text",
+      "session_version": "integer",
+      "intentos": "smallint",
+      "expira_en": "timestamptz",
+      "consumido": "boolean"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "usuario_id"
+        ],
+        "usuarios",
+        [
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "auth_sessions": {
+    "cols": {
+      "id": "uuid",
+      "usuario_id": "uuid",
+      "refresh_hash": "character(64)",
+      "session_version": "integer",
+      "expira_en": "timestamptz",
+      "revocada": "boolean",
+      "auditor_hasta": "timestamptz",
+      "created_at": "timestamptz"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "usuario_id"
+        ],
+        "usuarios",
+        [
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "cajas": {
+    "cols": {
+      "id": "uuid",
+      "usuario_id": "uuid",
+      "monto_apertura": "numeric(12,2)",
+      "monto_cierre": "numeric(12,2)",
+      "monto_esperado": "numeric(12,2)",
+      "diferencia": "numeric(12,2)",
+      "hora_apertura": "timestamptz",
+      "hora_cierre": "timestamptz",
+      "estado": "varchar(20)",
+      "observaciones": "text",
+      "created_at": "timestamptz",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "usuario_id"
+        ],
+        "usuarios",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "usuario_id"
+        ],
+        "usuarios",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "categorias": {
+    "cols": {
+      "id": "integer",
+      "nombre": "varchar(100)",
+      "descripcion": "text",
+      "parent_id": "integer",
+      "icono": "varchar(100)",
+      "color_hex": "varchar(7)",
+      "activo": "boolean",
+      "created_at": "timestamptz",
+      "updated_at": "timestamptz",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "parent_id"
+        ],
+        "categorias",
+        [
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "parent_id"
+        ],
+        "categorias",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        true
+      ]
+    ],
+    "db": "core"
+  },
+  "compra_items": {
+    "cols": {
+      "id": "uuid",
+      "compra_id": "uuid",
+      "producto_id": "uuid",
+      "variante_id": "uuid",
+      "cantidad": "numeric(12,3)",
+      "precio_unitario": "numeric(12,2)",
+      "subtotal": "numeric(12,2)",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid",
+      "lote_codigo": "varchar(80)",
+      "fecha_vencimiento": "date"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "compra_id"
+        ],
+        "compras",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "producto_id"
+        ],
+        "productos",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "variante_id"
+        ],
+        "producto_variantes",
+        [
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "compra_id"
+        ],
+        "compras",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "producto_id"
+        ],
+        "productos",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "variante_id"
+        ],
+        "producto_variantes",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "producto_id",
+          "variante_id"
+        ],
+        "producto_variantes",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "producto_id",
+          "id"
+        ],
+        true
+      ]
+    ],
+    "db": "core"
+  },
+  "compras": {
+    "cols": {
+      "id": "uuid",
+      "proveedor_id": "uuid",
+      "usuario_id": "uuid",
+      "numero_factura": "varchar(50)",
+      "fecha_compra": "date",
+      "subtotal": "numeric(12,2)",
+      "impuesto_monto": "numeric(12,2)",
+      "total": "numeric(12,2)",
+      "estado": "varchar(20)",
+      "motivo_anulacion": "text",
+      "observaciones": "text",
+      "created_at": "timestamptz",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "proveedor_id"
+        ],
+        "proveedores",
+        [
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "usuario_id"
+        ],
+        "usuarios",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "proveedor_id"
+        ],
+        "proveedores",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "usuario_id"
+        ],
+        "usuarios",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "configuracion_negocio": {
+    "cols": {
+      "id": "integer",
+      "clave": "varchar(100)",
+      "valor": "text",
+      "descripcion": "text",
+      "updated_at": "timestamptz",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "descuentos": {
+    "cols": {
+      "id": "uuid",
+      "nombre": "varchar(100)",
+      "tipo": "varchar(20)",
+      "valor": "numeric(10,2)",
+      "aplica_a": "varchar(20)",
+      "producto_id": "uuid",
+      "categoria_id": "integer",
+      "cantidad_minima": "numeric(12,3)",
+      "fecha_inicio": "date",
+      "fecha_fin": "date",
+      "activo": "boolean",
+      "created_at": "timestamptz",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "producto_id"
+        ],
+        "productos",
+        [
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "categoria_id"
+        ],
+        "categorias",
+        [
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "producto_id"
+        ],
+        "productos",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "categoria_id"
+        ],
+        "categorias",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        true
+      ]
+    ],
+    "db": "core"
+  },
+  "empresas": {
+    "cols": {
+      "id": "uuid",
+      "nombre": "text",
+      "moneda": "character(3)"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [],
+    "db": "core"
+  },
+  "inventario_saldos_iniciales": {
+    "cols": {
+      "producto_id": "uuid",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid",
+      "cantidad": "numeric(12,3)",
+      "registrado_en": "timestamptz"
+    },
+    "pk": [
+      "producto_id"
+    ],
+    "fk": [
+      [
+        [
+          "producto_id"
+        ],
+        "productos",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "producto_id"
+        ],
+        "productos",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "lote_consumos": {
+    "cols": {
+      "id": "uuid",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid",
+      "lote_id": "uuid",
+      "movimiento_id": "uuid",
+      "cantidad": "numeric(12,3)"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "lote_id"
+        ],
+        "lotes",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "movimiento_id"
+        ],
+        "movimientos_inventario",
+        [
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "lotes": {
+    "cols": {
+      "id": "uuid",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid",
+      "compra_item_id": "uuid",
+      "codigo": "varchar(80)",
+      "fecha_vencimiento": "date",
+      "created_at": "timestamptz",
+      "saldo_inicial_estimado": "boolean",
+      "cantidad_disponible": "numeric(12,3)"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "compra_item_id"
+        ],
+        "compra_items",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "metodos_pago_habilitados": {
+    "cols": {
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid",
+      "metodo": "varchar(30)"
+    },
+    "pk": [
+      "empresa_id",
+      "sucursal_id",
+      "metodo"
+    ],
+    "fk": [
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "mfa_recovery_codes": {
+    "cols": {
+      "id": "uuid",
+      "usuario_id": "uuid",
+      "code_hash": "character(64)",
+      "usado_en": "timestamptz"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "usuario_id"
+        ],
+        "usuarios",
+        [
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "movimientos_inventario": {
+    "cols": {
+      "id": "uuid",
+      "producto_id": "uuid",
+      "variante_id": "uuid",
+      "usuario_id": "uuid",
+      "tipo_movimiento": "varchar(30)",
+      "referencia_id": "uuid",
+      "referencia_tipo": "varchar(20)",
+      "cantidad_cambio": "numeric(12,3)",
+      "stock_anterior": "numeric(12,3)",
+      "stock_resultante": "numeric(12,3)",
+      "precio_costo": "numeric(12,2)",
+      "observacion": "text",
+      "created_at": "timestamptz",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid",
+      "venta_id": "uuid",
+      "compra_id": "uuid"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "producto_id"
+        ],
+        "productos",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "variante_id"
+        ],
+        "producto_variantes",
+        [
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "usuario_id"
+        ],
+        "usuarios",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "producto_id"
+        ],
+        "productos",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "variante_id"
+        ],
+        "producto_variantes",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "usuario_id"
+        ],
+        "usuarios",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "compra_id"
+        ],
+        "compras",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "venta_id"
+        ],
+        "ventas",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "producto_id",
+          "variante_id"
+        ],
+        "producto_variantes",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "producto_id",
+          "id"
+        ],
+        true
+      ]
+    ],
+    "db": "core"
+  },
+  "pagos": {
+    "cols": {
+      "id": "uuid",
+      "venta_id": "uuid",
+      "metodo_pago": "varchar(30)",
+      "monto": "numeric(12,2)",
+      "referencia": "varchar(100)",
+      "created_at": "timestamptz",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "venta_id"
+        ],
+        "ventas",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "venta_id"
+        ],
+        "ventas",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "permisos": {
+    "cols": {
+      "codigo": "text",
+      "descripcion": "text"
+    },
+    "pk": [
+      "codigo"
+    ],
+    "fk": [],
+    "db": "core"
+  },
+  "predicciones_ia": {
+    "cols": {
+      "id": "uuid",
+      "producto_id": "uuid",
+      "algoritmo": "varchar(30)",
+      "periodo_dias": "smallint",
+      "unidades_predichas": "numeric(12,3)",
+      "mae": "numeric(10,4)",
+      "mape": "numeric(10,4)",
+      "rmse": "numeric(10,4)",
+      "confianza": "numeric(5,2)",
+      "fecha_prediccion": "timestamptz",
+      "valido_hasta": "date",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "producto_id"
+        ],
+        "productos",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "producto_id"
+        ],
+        "productos",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "producto_precios": {
+    "cols": {
+      "id": "uuid",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid",
+      "producto_id": "uuid",
+      "precio_compra": "numeric(12,2)",
+      "precio_venta": "numeric(12,2)",
+      "vigente_desde": "timestamptz"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "producto_id"
+        ],
+        "productos",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "producto_variantes": {
+    "cols": {
+      "id": "uuid",
+      "producto_id": "uuid",
+      "nombre_variante": "varchar(100)",
+      "codigo_barras": "varchar(50)",
+      "precio_venta": "numeric(12,2)",
+      "stock_actual": "numeric(12,3)",
+      "activo": "boolean",
+      "created_at": "timestamptz",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "producto_id"
+        ],
+        "productos",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "producto_id"
+        ],
+        "productos",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "productos": {
+    "cols": {
+      "id": "uuid",
+      "categoria_id": "integer",
+      "proveedor_id": "uuid",
+      "unidad_medida_id": "integer",
+      "codigo_barras": "varchar(50)",
+      "nombre": "varchar(200)",
+      "descripcion": "text",
+      "precio_compra": "numeric(12,2)",
+      "precio_venta": "numeric(12,2)",
+      "margen_ganancia": "numeric(5,2)",
+      "stock_actual": "numeric(12,3)",
+      "stock_minimo": "numeric(12,3)",
+      "stock_maximo": "numeric(12,3)",
+      "imagen_url": "varchar(500)",
+      "aplica_impuesto": "boolean",
+      "porcentaje_impuesto": "numeric(5,2)",
+      "activo": "boolean",
+      "created_at": "timestamptz",
+      "updated_at": "timestamptz",
+      "deleted_at": "timestamptz",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "categoria_id"
+        ],
+        "categorias",
+        [
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "proveedor_id"
+        ],
+        "proveedores",
+        [
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "unidad_medida_id"
+        ],
+        "unidades_medida",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "categoria_id"
+        ],
+        "categorias",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "proveedor_id"
+        ],
+        "proveedores",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "unidad_medida_id"
+        ],
+        "unidades_medida",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "proveedores": {
+    "cols": {
+      "id": "uuid",
+      "nombre_empresa": "varchar(150)",
+      "nit_ruc": "varchar(20)",
+      "contacto": "varchar(100)",
+      "telefono": "varchar(20)",
+      "email": "varchar(150)",
+      "direccion": "text",
+      "activo": "boolean",
+      "created_at": "timestamptz",
+      "updated_at": "timestamptz",
+      "deleted_at": "timestamptz",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "refresh_tokens": {
+    "cols": {
+      "id": "uuid",
+      "usuario_id": "uuid",
+      "token": "varchar(512)",
+      "expira_en": "timestamptz",
+      "revocado": "boolean",
+      "created_at": "timestamptz"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "usuario_id"
+        ],
+        "usuarios",
+        [
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "rol_permisos": {
+    "cols": {
+      "rol_id": "integer",
+      "permiso": "text"
+    },
+    "pk": [
+      "rol_id",
+      "permiso"
+    ],
+    "fk": [
+      [
+        [
+          "rol_id"
+        ],
+        "roles",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "permiso"
+        ],
+        "permisos",
+        [
+          "codigo"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "roles": {
+    "cols": {
+      "id": "integer",
+      "nombre": "varchar(50)",
+      "descripcion": "text",
+      "activo": "boolean",
+      "created_at": "timestamptz"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [],
+    "db": "core"
+  },
+  "schema_migrations": {
+    "cols": {
+      "nombre": "text",
+      "aplicada_en": "timestamptz"
+    },
+    "pk": [
+      "nombre"
+    ],
+    "fk": [],
+    "db": "core / audit"
+  },
+  "sucursales": {
+    "cols": {
+      "id": "uuid",
+      "empresa_id": "uuid",
+      "nombre": "text"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "empresa_id"
+        ],
+        "empresas",
+        [
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "sugerencias_recompra": {
+    "cols": {
+      "id": "uuid",
+      "producto_id": "uuid",
+      "prediccion_id": "uuid",
+      "proveedor_id": "uuid",
+      "cantidad_sugerida": "numeric(12,3)",
+      "fecha_limite_pedido": "date",
+      "estado": "varchar(20)",
+      "aprobada_por": "uuid",
+      "cantidad_aprobada": "numeric(12,3)",
+      "compra_generada_id": "uuid",
+      "created_at": "timestamptz",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "producto_id"
+        ],
+        "productos",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "prediccion_id"
+        ],
+        "predicciones_ia",
+        [
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "proveedor_id"
+        ],
+        "proveedores",
+        [
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "aprobada_por"
+        ],
+        "usuarios",
+        [
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "compra_generada_id"
+        ],
+        "compras",
+        [
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "producto_id"
+        ],
+        "productos",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "prediccion_id"
+        ],
+        "predicciones_ia",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "proveedor_id"
+        ],
+        "proveedores",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "aprobada_por"
+        ],
+        "usuarios",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "compra_generada_id"
+        ],
+        "compras",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        true
+      ]
+    ],
+    "db": "core"
+  },
+  "unidades_medida": {
+    "cols": {
+      "id": "integer",
+      "nombre": "varchar(50)",
+      "simbolo": "varchar(10)",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "usuarios": {
+    "cols": {
+      "id": "uuid",
+      "rol_id": "integer",
+      "nombre_completo": "varchar(150)",
+      "email": "varchar(150)",
+      "username": "varchar(50)",
+      "password_hash": "varchar(255)",
+      "activo": "boolean",
+      "ultimo_login": "timestamptz",
+      "intentos_fallidos": "smallint",
+      "bloqueado_hasta": "timestamptz",
+      "reset_token": "varchar(255)",
+      "reset_token_expira": "timestamptz",
+      "created_at": "timestamptz",
+      "updated_at": "timestamptz",
+      "deleted_at": "timestamptz",
+      "session_version": "integer",
+      "mfa_secret": "text",
+      "mfa_enabled": "boolean",
+      "mfa_last_step": "bigint",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "rol_id"
+        ],
+        "roles",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ]
+    ],
+    "db": "core"
+  },
+  "venta_items": {
+    "cols": {
+      "id": "uuid",
+      "venta_id": "uuid",
+      "producto_id": "uuid",
+      "variante_id": "uuid",
+      "nombre_producto": "varchar(200)",
+      "codigo_barras": "varchar(50)",
+      "cantidad": "numeric(12,3)",
+      "precio_unitario": "numeric(12,2)",
+      "precio_costo": "numeric(12,2)",
+      "descuento_item": "numeric(12,2)",
+      "subtotal": "numeric(12,2)",
+      "impuesto_item": "numeric(12,2)",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "variante_id"
+        ],
+        "producto_variantes",
+        [
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "venta_id"
+        ],
+        "ventas",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "producto_id"
+        ],
+        "productos",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "variante_id"
+        ],
+        "producto_variantes",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "venta_id"
+        ],
+        "ventas",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "producto_id"
+        ],
+        "productos",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "producto_id",
+          "variante_id"
+        ],
+        "producto_variantes",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "producto_id",
+          "id"
+        ],
+        true
+      ]
+    ],
+    "db": "core"
+  },
+  "ventas": {
+    "cols": {
+      "id": "uuid",
+      "caja_id": "uuid",
+      "usuario_id": "uuid",
+      "numero_recibo": "varchar(30)",
+      "subtotal": "numeric(12,2)",
+      "descuento_monto": "numeric(12,2)",
+      "impuesto_monto": "numeric(12,2)",
+      "total": "numeric(12,2)",
+      "estado": "varchar(20)",
+      "motivo_anulacion": "text",
+      "anulada_por": "uuid",
+      "anulada_en": "timestamptz",
+      "observaciones": "text",
+      "created_at": "timestamptz",
+      "empresa_id": "uuid",
+      "sucursal_id": "uuid"
+    },
+    "pk": [
+      "id"
+    ],
+    "fk": [
+      [
+        [
+          "caja_id"
+        ],
+        "cajas",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "usuario_id"
+        ],
+        "usuarios",
+        [
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "anulada_por"
+        ],
+        "usuarios",
+        [
+          "id"
+        ],
+        true
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id"
+        ],
+        "sucursales",
+        [
+          "empresa_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "caja_id"
+        ],
+        "cajas",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "usuario_id"
+        ],
+        "usuarios",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        false
+      ],
+      [
+        [
+          "empresa_id",
+          "sucursal_id",
+          "anulada_por"
+        ],
+        "usuarios",
+        [
+          "empresa_id",
+          "sucursal_id",
+          "id"
+        ],
+        true
+      ]
+    ],
+    "db": "core"
+  },
+  "audit_events": {
+    "cols": {
+      "secuencia": "bigint",
+      "event_id": "uuid",
+      "event_text": "text",
+      "hash_anterior": "character(64)",
+      "hash": "character(64)",
+      "firma": "character(64)",
+      "empresa_id": "uuid",
+      "usuario_id": "uuid",
+      "solicitud_id": "uuid",
+      "ocurrido_en": "timestamptz"
+    },
+    "pk": [
+      "secuencia"
+    ],
+    "fk": [],
+    "db": "audit"
+  }
+}

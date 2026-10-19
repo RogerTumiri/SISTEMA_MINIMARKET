@@ -1,0 +1,33 @@
+digraph G {
+graph [rankdir=TB, bgcolor="white", pad="0.3", nodesep="0.45", ranksep="0.65", fontname="Arial", fontsize=20, compound=true, ranksep="0.2"];
+node [fontname="Arial", fontsize=17, fontcolor="#1A1F36", color="#1A3A8F", penwidth=1.3, style="filled", fillcolor="#EBF0FE", shape=box, margin="0.16,0.1"];
+edge [fontname="Arial", fontsize=13, color="#5A6478", fontcolor="#5A6478", penwidth=1.2, arrowsize=0.7];
+
+subgraph cluster_core {label="Base comercial · minimarket_db";color="#BDD0FA";
+ op [label="Tablas operativas",shape=cylinder]; trigger [label="Triggers business_audit
+AFTER INSERT / UPDATE / DELETE"];
+ fn [label="capture_business_audit()
+Metadatos aprobados"];
+ outbox [label="audit_outbox
+Evento + ámbito + solicitud",shape=cylinder];
+ op -> trigger -> fn -> outbox;
+}
+worker [label="Worker
+Lotes de hasta 100
+SKIP LOCKED
+Reintento cada 5 s",shape=component];
+subgraph cluster_audit {label="Base separada · minimarket_audit";color="#BDD0FA";
+ append [label="audit_append()
+Secuencia y hash anterior"];
+ events [label="audit_events
+SHA-256 + firma HMAC",shape=cylinder];
+ deny [label="deny_audit_mutation()
+Bloquea UPDATE / DELETE / TRUNCATE",shape=note,fillcolor="#F5F7FB"];
+ append -> events; deny -> events [style=dashed,arrowhead=tee];
+}
+reader [label="API de auditoría
+AUDITOR_GENERAL + desbloqueo TOTP",shape=component];
+outbox -> worker [label="leer pendientes"]; worker -> append [label="cuenta escritora"];
+worker -> outbox [label="marcar entregado_en",style=dashed];
+events -> reader [label="cuenta solo lectura"];
+}

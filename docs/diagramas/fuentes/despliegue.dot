@@ -1,0 +1,43 @@
+digraph G {
+graph [rankdir=TB, bgcolor="white", pad="0.3", nodesep="0.45", ranksep="0.65", fontname="Arial", fontsize=20, compound=true, ];
+node [fontname="Arial", fontsize=17, fontcolor="#1A1F36", color="#1A3A8F", penwidth=1.3, style="filled", fillcolor="#EBF0FE", shape=box, margin="0.16,0.1"];
+edge [fontname="Arial", fontsize=13, color="#5A6478", fontcolor="#5A6478", penwidth=1.2, arrowsize=0.7];
+
+browser [label="«device» Equipo cliente
+Navegador / Flutter Web",shape=box3d];
+android [label="«device» Teléfono Android
+Flutter APK",shape=box3d];
+subgraph cluster_host {label="«executionEnvironment» Host con Docker Compose";color="#3B6FF0";style=rounded;
+ nginx [label="«container» nginx
+HTTP :80
+Archivos Flutter Web + proxy",shape=box3d];
+ api [label="«container» backend
+Node.js :3001
+REST + Socket.IO",shape=box3d];
+ ia [label="«container» ia_service
+FastAPI :8001",shape=box3d];
+ worker [label="«container» audit_worker
+Proceso Node.js",shape=box3d];
+ core [label="«container» postgres
+minimarket_db
+Volumen postgres_data",shape=cylinder];
+ aud [label="«container» audit_postgres
+minimarket_audit
+Volumen audit_data",shape=cylinder];
+ redis [label="«container» redis
+Redis 7",shape=cylinder,style="filled,dashed"];
+ minio [label="«container» minio
+Declarado en Compose
+Sin llamadas localizadas en src",shape=cylinder,style="filled,dashed",fillcolor="#F5F7FB"];
+ disk [label="Volumen backend/uploads",shape=folder];
+ nginx -> api [label="/api/v1 · /socket.io"];
+ api -> ia [label="HTTP interno"];
+ api -> core [label="comercial / identidad"];
+ ia -> core [label="SQLAlchemy"];
+ core -> worker [label="outbox"];worker -> aud [label="escritura"];
+ api -> aud [label="lectura"];
+ api -> redis [style=dashed,label="ping"];
+ api -> disk [label="QR + fotos WebP"];
+}
+browser -> nginx [label="HTTP"];android -> nginx [label="HTTP"];
+}
