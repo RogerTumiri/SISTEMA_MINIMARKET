@@ -21,6 +21,21 @@ export class ProductosService {
   private repo = AppDataSource.getRepository(Producto);
   private movRepo = AppDataSource.getRepository(MovimientoInventario);
 
+  async duplicado(nombre:string,excludeId?:string) {
+    const [found]=await AppDataSource.query('SELECT * FROM find_product_duplicate($1,$2)',[nombre,excludeId||null]);
+    return found || null;
+  }
+  private async validarNombre(nombre:string,excludeId?:string) {
+    const found=await this.duplicado(nombre,excludeId);
+    if(found)throw new AppError('PRODUCTO_DUPLICADO','Este producto ya existe',409,found,'nombre');
+  }
+  async reactivar(id:string) {
+    const product=await this.repo.findOne({where:{id},withDeleted:true,loadEagerRelations:false,lock:{mode:'pessimistic_write'}});
+    if(!product)throw new AppError('PRODUCTO_NO_ENCONTRADO','Producto no encontrado',404);
+    await this.validarNombre(product.nombre,id);
+    await this.repo.restore(id);await this.repo.update(id,{activo:true});return this.obtener(id);
+  }
+
   async listar(params: ProductoFilterParams) {
     const {
       page = 1, limit = 25, search, categoriaId, proveedorId,
@@ -91,6 +106,7 @@ export class ProductosService {
   }
 
   async crear(data: Partial<Producto>) {
+    await this.validarNombre(data.nombre!);
     const initial = Number(data.stock_actual || 0);
     const p = await this.repo.save(this.repo.create({...data,stock_actual:0}));
     if(initial) await this.movRepo.save(this.movRepo.create({producto_id:p.id,usuario_id:requestContext.getStore()!.userId!,tipo_movimiento:'AJUSTE_ENTRADA',cantidad_cambio:initial,stock_anterior:0,stock_resultante:initial,observacion:'Stock inicial del producto'}));
@@ -99,6 +115,7 @@ export class ProductosService {
 
   async actualizar(id: string, data: Partial<Producto>, usuarioId: string) {
     const p = await this.obtenerEntidad(id);
+    if(data.nombre!==undefined && data.nombre!==p.nombre)await this.validarNombre(data.nombre,id);
     const stock = data.stock_actual;
     const {stock_actual,...details}=data;
     Object.assign(p, details, { updated_at: new Date() });

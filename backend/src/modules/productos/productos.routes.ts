@@ -11,6 +11,8 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 *
 router.get('/',                authenticate,                             ctrl.listar);
 router.post('/',               authenticate, authorize('ADMINISTRADOR'), ctrl.crear);
 router.get('/barcode/:codigo', authenticate,                             ctrl.buscarBarcode);
+router.get('/duplicado',       authenticate, authorize('ADMINISTRADOR'), ctrl.duplicado);
+router.post('/:id/reactivar',  authenticate, authorize('ADMINISTRADOR'), ctrl.reactivar);
 router.get('/export',          authenticate, authorize('ADMINISTRADOR'), ctrl.exportar);
 router.post('/import',         authenticate, authorize('ADMINISTRADOR'), upload.single('archivo'), ctrl.importar);
 router.get('/:id',             authenticate,                             ctrl.obtener);

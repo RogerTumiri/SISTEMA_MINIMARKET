@@ -7,9 +7,9 @@ import Joi from 'joi';
 const svc = new ProductosService();
 
 const productoSchema = Joi.object({
-  codigo_barras:       Joi.string().max(50).optional(),
-  nombre:              Joi.string().max(200).required(),
-  descripcion:         Joi.string().optional(),
+  codigo_barras:       Joi.string().trim().max(50).allow(null).optional(),
+  nombre:              Joi.string().trim().min(1).max(200).required(),
+  descripcion:         Joi.string().allow(null).optional(),
   categoria_id:        Joi.number().integer().optional(),
   proveedor_id:        Joi.string().uuid().optional(),
   unidad_medida_id:    Joi.number().integer().required(),
@@ -24,6 +24,16 @@ const productoSchema = Joi.object({
 });
 
 export class ProductosController {
+  duplicado = async (req:Request,res:Response,next:NextFunction)=>{
+    try{
+      const {error,value}=Joi.object({nombre:Joi.string().trim().min(1).max(200).required(),excludeId:Joi.string().uuid()}).validate(req.query);
+      if(error)throw new AppError('VALIDACION',error.message,400);
+      return successResponse(res,await svc.duplicado(value.nombre,value.excludeId));
+    }catch(e){next(e);}
+  };
+  reactivar = async(req:Request,res:Response,next:NextFunction)=>{
+    try{return successResponse(res,await svc.reactivar(req.params.id),'Producto reactivado');}catch(e){next(e);}
+  };
   listar = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const result = await svc.listar({

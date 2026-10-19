@@ -25,6 +25,8 @@ ia_service/__pycache__/
 ia_service/.env
 
 # GENERAL
+tmp/
+backend/uploads/img/
 .env
 *.log
 

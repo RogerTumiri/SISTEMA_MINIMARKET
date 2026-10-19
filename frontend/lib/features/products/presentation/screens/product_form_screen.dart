@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart';
 import 'package:go_router/go_router.dart';
@@ -29,6 +30,31 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   int? _unidadId;
   bool _loading = false;
   bool _isEdit = false;
+  Timer? _nameDebounce;
+  int _nameRequest=0;
+  bool _checkingName=false;
+  String? _nameError;
+  String _originalName='';
+  Map<String,dynamic>? _duplicate;
+
+  void _nameChanged(String value) {
+    _nameDebounce?.cancel();_nameRequest++;
+    setState((){_duplicate=null;_nameError=null;_checkingName=value.trim().isNotEmpty && value.trim()!=_originalName;});
+    if(_checkingName)_nameDebounce=Timer(const Duration(milliseconds:400),()=>_checkName(value));
+  }
+  Future<void> _checkName(String value) async {
+    final request=++_nameRequest;
+    try {
+      final response=await ref.read(dioProvider).get('/productos/duplicado',queryParameters:{'nombre':value.trim(),if(widget.productId!=null)'excludeId':widget.productId});
+      if(!mounted||request!=_nameRequest)return;
+      setState((){_duplicate=response.data['data']==null?null:Map<String,dynamic>.from(response.data['data'] as Map);_checkingName=false;_nameError=null;});
+    }catch(_){if(mounted&&request==_nameRequest)setState((){_checkingName=false;_nameError='No se pudo verificar el nombre. Intenta nuevamente.';});}
+  }
+  @override void dispose(){
+    _nameDebounce?.cancel();
+    for(final c in [_nombreCtrl,_barcodeCtrl,_descripCtrl,_precioVentaCtrl,_precioCompraCtrl,_stockActualCtrl,_stockMinCtrl]){c.dispose();}
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -41,6 +67,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   Future<void> _loadCatalogs() async {
     final dio = ref.read(dioProvider);
     final res = await Future.wait([dio.get(ApiConstants.categorias), dio.get(ApiConstants.unidades)]);
+    if(!mounted)return;
     setState(() {
       _categorias = List<Map<String, dynamic>>.from(res[0].data['data'] as List);
       _unidades = List<Map<String, dynamic>>.from(res[1].data['data'] as List);
@@ -52,7 +79,9 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     final dio = ref.read(dioProvider);
     final resp = await dio.get('${ApiConstants.productos}/${widget.productId}');
     final p = resp.data['data'] as Map<String, dynamic>;
+    if(!mounted)return;
     _nombreCtrl.text = p['nombre'] as String? ?? '';
+    _originalName=_nombreCtrl.text;
     _barcodeCtrl.text = p['codigo_barras'] as String? ?? '';
     _descripCtrl.text = p['descripcion'] as String? ?? '';
     _precioVentaCtrl.text = p['precio_venta'].toString();
@@ -65,6 +94,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   }
 
   Future<void> _save() async {
+    if(_checkingName||_duplicate!=null||_nameError!=null)return;
     if (!_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
     try {
@@ -91,7 +121,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     } on DioException catch (e) {
       final msg = e.response?.data?['error']?['message'] as String? ?? 'Error desconocido';
       if (mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg), backgroundColor: AppColors.error)); }
-    } finally { setState(() => _loading = false); }
+    } finally { if(mounted)setState(() => _loading = false); }
   }
 
   @override
@@ -101,7 +131,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
         title: Text(_isEdit ? 'Editar Producto' : 'Nuevo Producto'),
         leading: BackButton(onPressed: () => context.go('/products')),
         actions: [
-          ElevatedButton(onPressed: _loading ? null : _save,
+          ElevatedButton(onPressed: _loading || _checkingName || _duplicate!=null || _nameError!=null ? null : _save,
             style: ElevatedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: AppColors.primary),
             child: _loading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                 : Text(_isEdit ? 'Guardar' : 'Crear')),
@@ -114,8 +144,22 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           child: Form(key: _formKey, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Información General', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 16),
-            TextFormField(controller: _nombreCtrl, decoration: const InputDecoration(labelText: 'Nombre *'),
+            TextFormField(controller: _nombreCtrl, onChanged:_nameChanged, decoration: InputDecoration(labelText: 'Nombre *',
+              errorText:_duplicate!=null?'Este producto ya existe':_nameError,
+              helperText:_checkingName?'Verificando nombre…':null),
               validator: (v) => v!.isEmpty ? 'Requerido' : null),
+            if(_duplicate!=null) ...[
+              Text('${_duplicate!['nombre']} · Código: ${_duplicate!['codigo_barras']??'Sin código'}'),
+              TextButton(onPressed:() async {
+                final p=_duplicate!;
+                if(p['activo']!=true||p['deleted_at']!=null){
+                  try{await ref.read(dioProvider).post('/productos/${p['id']}/reactivar');}
+                  catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No se pudo reactivar el producto.')));return;}
+                }
+                if(context.mounted)context.go('/products/${p['id']}/edit');
+              },child:Text(_duplicate!['activo']==true&&_duplicate!['deleted_at']==null?'Abrir producto existente':'Reactivar producto existente')),
+            ],
+            if(_nameError!=null)TextButton(onPressed:()=>_nameChanged(_nombreCtrl.text),child:const Text('Verificar nuevamente')),
             const SizedBox(height: 12),
             TextFormField(controller: _barcodeCtrl, decoration: InputDecoration(labelText: 'Código de barras', prefixIcon: const Icon(Icons.barcode_reader),
               suffixIcon: IconButton(tooltip: 'Escanear con cámara', icon: const Icon(Icons.camera_alt_outlined), onPressed: () async {

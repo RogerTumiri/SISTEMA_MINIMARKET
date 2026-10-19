@@ -24,6 +24,7 @@ Diagnóstico de solo lectura: cuatro productos, un grupo de nombres duplicados, 
 
 ## A3. Renovación de sesión
 
+
 Causa reproducida: auth_sessions vencía en 15 minutos, igual que el JWT. Una renovación a los 16 minutos se rechazaba. El interceptor también borraba los tokens ante errores de red y excluía /auth/me de la renovación.
 
 Cambios: acceso de 15 minutos, sesión renovable de 7 días por defecto (SESSION_IDLE_SECONDS configurable de 30 minutos a 30 días), rotación del token de renovación y extensión de la vigencia. Cliente con renovación preventiva, petición única compartida entre solicitudes simultáneas, reintento de peticiones y protección contra respuestas 401 tardías. Un fallo de red/503 conserva los tokens. Un rechazo de renovación muestra «Su sesión expiró, inicie sesión nuevamente». El carrito se conserva para la misma cuenta tras expirar y se descarta al salir explícitamente o cambiar de cuenta. Se registran motivos sin tokens ni contraseñas.
@@ -33,3 +34,15 @@ Archivos: auth.service.ts, session_interceptor.dart, dio_client.dart, auth_provi
 Resultados: backend 22/22; Flutter 66/66; TypeScript compila. Incluye expiración, tres 401 simultáneos, renovación preventiva, 503, rechazo definitivo y carrito tras reingreso.
 
 Verificación manual: iniciar una sesión nueva (las anteriores conservan su vencimiento previo), trabajar más de 16 minutos; interrumpir temporalmente la conexión y restaurarla; verificar que un corte no borre la sesión. Revocar la cuenta desde Administración: debe solicitar nuevo acceso. La memoria del carrito se conserva durante esa reautenticación, no después de cerrar completamente el navegador.
+
+## A2. Prevención de nuevos duplicados
+
+Causa: solo había unicidad de código por sucursal; el nombre no se validaba ni en formulario ni en SQL.
+
+Cambios: comprobación con espera de 400 ms y descarte de respuestas antiguas; aviso con nombre/código y enlace al producto, reactivación para inactivos; guardado deshabilitado durante comprobación, duplicado o error. Backend responde 409 y PostgreSQL normaliza tildes, mayúsculas y espacios. Trigger con bloqueo transaccional impide nuevos duplicados por empresa; índice único de códigos por empresa. La migración 011 y su reversión están versionadas. El índice único de nombres está preparado en pending-migrations/012_product_name_unique.sql y NO aplicado porque existen duplicados históricos.
+
+Archivos: productos.service.ts, productos.controller.ts, productos.routes.ts, errorHandler.middleware.ts, product_form_screen.dart; migración 011, reversión 011 e índice pendiente 012. Scripts product-preflight.cjs y backup-before-changes.cjs. Pruebas product_duplicate_test.dart y ampliación de check-commerce.ts.
+
+Resultados: backend 22/22; Flutter 67/67. Integración PostgreSQL aprobada: nombre acentuado, espacios, inactivos, 409, rechazo SQL directo y nombres iguales permitidos entre empresas distintas; ventas nocturnas, vuelto, compras, lotes y kardex continúan funcionando. Respaldo comercial 236286 bytes y auditoría 86930 bytes, legibles por pg_restore --list. Migración 011 aplicada sin fusionar ni borrar datos.
+
+Verificación manual: escribir «  COCA   CÓLA » en Nuevo producto; comprobar aviso y botón Crear deshabilitado. Editar un producto sin cambiar su nombre; comprobar que puede guardarse. Intentar POST directo duplicado: 409. Revisar propuesta de fusión antes de habilitar el índice final.

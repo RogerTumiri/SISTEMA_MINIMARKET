@@ -44,6 +44,21 @@ async function main() {
       return result;
     });
     const express = require('express'), request = require('supertest');
+    const productService=new (require('../src/modules/productos/productos.service').ProductosService)();
+    await assert.rejects(()=>scoped(()=>productService.crear({nombre:'  BEBÍDA   PRUEBA  ',precio_compra:1,precio_venta:2})),(e:any)=>e.code==='PRODUCTO_DUPLICADO'&&e.statusCode===409);
+    const same=await scoped(()=>productService.duplicado('bebida prueba'));
+    assert.equal(same.id,products[0].id);
+    await fixture.query('UPDATE productos SET activo=false WHERE id=$1',[products[0].id]);
+    assert.equal((await scoped(()=>productService.duplicado('Bebída Prueba'))).activo,false);
+    await fixture.query('UPDATE productos SET activo=true WHERE id=$1',[products[0].id]);
+    const [unitForDuplicate]=(await fixture.query('SELECT unidad_medida_id FROM productos WHERE id=$1',[products[0].id])).rows;
+    await assert.rejects(()=>fixture.query('INSERT INTO productos(nombre,unidad_medida_id,precio_compra,precio_venta,empresa_id,sucursal_id) VALUES($1,$2,1,2,$3,$4)',['BEBIDA  PRUEBA',unitForDuplicate.unidad_medida_id,company,branch]),(e:any)=>e.code==='23505'&&e.constraint==='productos_nombre_empresa');
+    const anotherCompany=randomUUID(),anotherBranch=randomUUID();
+    await fixture.query("INSERT INTO empresas(id,nombre) VALUES($1,'Otra empresa de prueba')",[anotherCompany]);
+    await fixture.query("INSERT INTO sucursales(id,empresa_id,nombre) VALUES($1,$2,'Prueba')",[anotherBranch,anotherCompany]);
+    const [otherUnit]=(await fixture.query("INSERT INTO unidades_medida(nombre,simbolo,empresa_id,sucursal_id) VALUES('Unidad prueba','test',$1,$2) RETURNING id",[anotherCompany,anotherBranch])).rows;
+    await fixture.query('INSERT INTO productos(nombre,unidad_medida_id,precio_compra,precio_venta,empresa_id,sucursal_id) VALUES($1,$2,1,2,$3,$4)',['Bebida prueba',otherUnit.id,anotherCompany,anotherBranch]);
+    console.log('PASS: nombres sin tildes/mayúsculas/espacios, inactivos, rechazo 409, protección SQL y aislamiento entre empresas');
     const app = express(); app.use(express.json());
     app.use((req:any,_res:any,next:any)=>{
       // Identidad ficticia exclusiva de esta aplicación de pruebas aislada.

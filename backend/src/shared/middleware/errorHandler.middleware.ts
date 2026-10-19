@@ -37,8 +37,8 @@ export function errorHandler(
     res.status(409).json({
       success: false,
       error: {
-        code:    'DUPLICADO',
-        message: 'Ya existe un registro con esos datos únicos',
+        code:    err.constraint === 'productos_nombre_empresa' ? 'PRODUCTO_DUPLICADO' : 'DUPLICADO',
+        message: err.constraint === 'productos_nombre_empresa' ? 'Este producto ya existe' : err.constraint === 'productos_codigo_empresa' ? 'Ese código de barras ya existe en esta empresa' : 'Ya existe un registro con esos datos únicos',
       },
       timestamp: new Date().toISOString(),
     });
