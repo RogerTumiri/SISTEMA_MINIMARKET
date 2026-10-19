@@ -7,7 +7,7 @@ const router = Router();
 const ctrl   = new VentasController();
 
 router.post('/',           authenticate,                             ctrl.crear);
-router.get('/',            authenticate, authorize('ADMINISTRADOR'), ctrl.listar);
+router.get('/',            authenticate, authorize('ADMINISTRADOR', 'VENDEDOR'), ctrl.listar);
 router.get('/:id',         authenticate,                             ctrl.obtener);
 router.post('/:id/anular', authenticate, authorize('ADMINISTRADOR'), ctrl.anular);
 router.get('/:id/recibo',  authenticate,                             ctrl.recibo);

@@ -53,12 +53,12 @@ export class VentasController {
     } catch (err) { next(err); }
   };
 
-  listar = async (req: Request, res: Response, next: NextFunction) => {
+  listar = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
       const result = await svc.listar({
         page:       parseInt(req.query.page as string) || 1,
         limit:      Math.min(parseInt(req.query.limit as string) || 25, 100),
-        vendedorId: req.query.vendedor_id as string,
+        vendedorId: req.user!.rol === 'VENDEDOR' ? req.user!.id : req.query.vendedor_id as string,
         desde:      req.query.desde as string,
         hasta:      req.query.hasta as string,
       });
@@ -81,6 +81,8 @@ export class VentasController {
       if (error) throw new AppError('VALIDACION', error.message, 400);
 
       const result = await svc.anular(req.params.id, value.motivo, req.user!.id);
+      const io = req.app.get('io');
+      if (io) res.once('finish',()=>{if(res.statusCode<400)void emitToBranch(io,req.user!.empresaId+':'+req.user!.sucursalId,'venta.anulada',{venta_id:req.params.id}).catch(()=>{});});
       return successResponse(res, result, 'Venta anulada');
     } catch (err) { next(err); }
   };

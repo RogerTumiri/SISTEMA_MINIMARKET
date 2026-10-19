@@ -64,6 +64,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
   // Historial
   List<Map<String, dynamic>> _ventas = [];
   bool _loadingVentas = true;
+  String? _historyError;
   int _totalVentas = 0;
   int _historyRequest = 0;
   int _reportRequest = 0;
@@ -130,7 +131,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
   // ── Cargar historial ───────────────────────────────────────────────────────
   Future<void> _loadHistorial() async {
     final request = ++_historyRequest;
-    setState(() => _loadingVentas = true);
+    setState(() { _loadingVentas = true; _historyError = null; });
     try {
       final resp = await ref.read(dioProvider).get(
         ApiConstants.ventas,
@@ -149,7 +150,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
       });
     } catch (_) {
       if (!mounted || request != _historyRequest) return;
-      setState(() => _loadingVentas = false);
+      setState(() { _loadingVentas = false; _historyError = 'No se pudo cargar el historial. Intenta nuevamente.'; });
     }
   }
 
@@ -211,6 +212,11 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
           onReload: _reloadAll,
         ),
         // ── Contenido de la tab activa ────────────────────────────────────
+        if (_historyError != null && !widget.reportsOnly)
+          Padding(padding: const EdgeInsets.all(12), child: Row(children: [
+            Expanded(child: Text(_historyError!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
+            TextButton(onPressed: _loadHistorial, child: const Text('Reintentar')),
+          ])),
         Expanded(
           child: TabBarView(
             controller: _tabs,
