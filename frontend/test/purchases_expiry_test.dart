@@ -23,7 +23,7 @@ void main(){
       tester.view.physicalSize=const Size(1200,850);tester.view.devicePixelRatio=1;
       addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(MaterialApp(debugShowCheckedModeBanner:false,theme:dark?AppTheme.darkTheme:AppTheme.theme,
-        home:Scaffold(body:Builder(builder:(context)=>TextButton(onPressed:()=>showCompactDateRangePicker(context,DateTimeRange(start:DateTime(2026,10,1),end:DateTime(2026,10,18))),child:const Text('Personalizado'))))));
+        home:Scaffold(body:Builder(builder:(context)=>TextButton(onPressed:()=>showCompactDateRangePicker(context,DateTimeRange(start:DateTime(2026,10,1),end:DateTime(2026,10,18)),currentDate:DateTime(2026,10,18)),child:const Text('Personalizado'))))));
       await tester.tap(find.text('Personalizado'));await tester.pumpAndSettle();
       expect(find.text('Aplicar'),findsOneWidget);expect(find.textContaining('octubre'),findsWidgets);
       expect(tester.getSize(find.byType(DateRangePickerDialog)).width,lessThanOrEqualTo(480));

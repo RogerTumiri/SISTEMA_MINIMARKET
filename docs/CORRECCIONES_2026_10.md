@@ -62,3 +62,8 @@ Cambios: instalación al pie izquierdo del menú (o junto al área inferior en m
 Archivos: main_layout.dart, dashboard_screen.dart, install_app_button.dart, plataformas app_install_web/stub.dart, web/install.js; pruebas install.test.cjs y navigation_test.dart. Capturas del dashboard actualizadas y revisadas.
 
 Resultados: 6/6 pruebas de instalación web; 71/71 Flutter, incluidos 360/768/1024/1440 px; backend 22/22. Verificación manual: en Chrome/Edge con instalación habilitada pulsar el botón inferior y aceptar el diálogo nativo; tras instalar debe desaparecer. En Safari iOS revisar la indicación Compartir → Agregar a inicio. Nueva venta debe abrir POS en cada tamaño.
+
+## B2 — Tema fluido
+Causa: transición global y botón de 280 ms; preferencia inicial fija en claro. Se usan 160 ms y la preferencia del sistema en la primera visita. Medición con reloj de animación: 288 ms antes, 160 ms después (no representa FPS de hardware). Calendario: se fijó la fecha de referencia de las pruebas visuales para evitar diferencias al cambiar de día.
+Pruebas: 22/22 backend, 72/72 Flutter. Verificación manual: alternar claro/oscuro y recargar; primera visita sin preferencia sigue al sistema.
+

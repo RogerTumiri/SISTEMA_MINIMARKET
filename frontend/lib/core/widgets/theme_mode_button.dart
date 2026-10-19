@@ -6,10 +6,11 @@ class ThemeModeButton extends ConsumerWidget {
   const ThemeModeButton({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final dark = ref.watch(themeModeProvider) == ThemeMode.dark;
+    final mode=ref.watch(themeModeProvider);
+    final dark = mode == ThemeMode.dark || (mode == ThemeMode.system && MediaQuery.platformBrightnessOf(context)==Brightness.dark);
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
-        : const Duration(milliseconds: 280);
+        : const Duration(milliseconds: 160);
     void toggle() => ref
         .read(themeModeProvider.notifier)
         .select(dark ? ThemeMode.light : ThemeMode.dark);

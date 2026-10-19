@@ -28,8 +28,8 @@ class MiniMarketApp extends ConsumerWidget {
       themeAnimationDuration:
           MediaQueryData.fromView(View.of(context)).disableAnimations
               ? Duration.zero
-              : const Duration(milliseconds: 280),
-      themeAnimationCurve: Curves.easeInOutCubic,
+              : const Duration(milliseconds: 160),
+      themeAnimationCurve: Curves.easeOutCubic,
       routerConfig: router,
     );
   }

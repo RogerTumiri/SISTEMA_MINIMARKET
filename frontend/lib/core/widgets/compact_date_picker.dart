@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 Future<DateTimeRange?> showCompactDateRangePicker(
-        BuildContext context, DateTimeRange range) =>
+        BuildContext context, DateTimeRange range, {DateTime? currentDate}) =>
     showDialog<DateTimeRange>(
         context: context,
         builder: (context) {
@@ -20,7 +20,8 @@ Future<DateTimeRange?> showCompactDateRangePicker(
                         delegates: GlobalMaterialLocalizations.delegates,
                         child: DateRangePickerDialog(
                             firstDate: DateTime(2020),
-                            lastDate: DateTime.now(),
+                            lastDate: currentDate ?? DateTime.now(),
+                            currentDate: currentDate,
                             initialDateRange: range,
                             helpText: 'Selecciona el período',
                             saveText: 'Aplicar',
