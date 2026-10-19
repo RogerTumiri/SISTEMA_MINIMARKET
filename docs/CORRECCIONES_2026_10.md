@@ -67,3 +67,25 @@ Resultados: 6/6 pruebas de instalación web; 71/71 Flutter, incluidos 360/768/10
 Causa: transición global y botón de 280 ms; preferencia inicial fija en claro. Se usan 160 ms y la preferencia del sistema en la primera visita. Medición con reloj de animación: 288 ms antes, 160 ms después (no representa FPS de hardware). Calendario: se fijó la fecha de referencia de las pruebas visuales para evitar diferencias al cambiar de día.
 Pruebas: 22/22 backend, 72/72 Flutter. Verificación manual: alternar claro/oscuro y recargar; primera visita sin preferencia sigue al sistema.
 
+
+## B3 y B4 — Fotos locales y catálogo adaptable
+
+Causa: la entidad ya tenía imagen_url, pero faltaban carga, validación, compresión, selector y presentación. El catálogo usaba filas sin fotos y no permitía avanzar a los productos de otras páginas.
+
+Cambios: cámara/galería y vista previa; compresión cliente hasta 800 px y 150 KB; validación de contenido real JPG/PNG/WebP en servidor, límite de 5 MB/40 MP, eliminación de metadatos y WebP hasta 150 KB, miniatura de 300 px. Se guardan en backend/uploads/img/productos/<empresa>/ con nombres aleatorios. Sustituir o quitar foto elimina el archivo anterior después de confirmar la operación. No se guardan originales. Mantener esta carpeta al desplegar y respaldarla junto con la base. Las fotos son recursos estáticos públicos; no incluyen datos de autenticación.
+
+Tarjetas con sombras discretas, dos columnas en celular y hasta seis según el ancho disponible, nombres largos acotados, precio y estado de stock. Fotos visibles en catálogo, búsqueda del POS, carrito y movimientos. Acciones de administración protegidas en cliente y servidor. Paginación funcional. El formulario conserva el ID si la ficha se creó pero la foto falló, para permitir reintentar sin crear otro producto. Se clonó el multipart al reintentar tras renovar sesión.
+
+Pruebas: 25/25 backend; 82/82 Flutter; 6/6 instalación; 3/3 servidor web. Integración real con base desechable: venta visible para vendedor, permisos, carga y eliminación de foto, duplicados, cobros, vuelto, inventario, compras, lotes, anulación, Excel y PDF. Capturas verificadas en 360/768/1024/1440 y orientación invertida, claro y oscuro. Las tres imágenes medidas son fixtures sintéticos; no se recibieron tres fotos reales. No se midieron FPS en teléfono físico. El SDK Android no está instalado en la ruta configurada: no se generó un APK nuevo.
+
+### Corrección adicional del servidor local
+La revisión final detectó que serve-web.js sólo reenviaba REST y archivos, no el upgrade WebSocket. Se añadió proxy fijo de Socket.IO para HTTP/HTTPS con comprobación de origen; se mantuvo la validación del token en backend. Prueba real con Socket.IO demuestra recepción de venta.nueva a través del proxy. Se conservan cabeceras de caché inmutable de fotos; los datos API siguen sin caché.
+
+### Pasos de comprobación manual
+1. Entrar como vendedor, abrir caja, registrar una venta y consultar Ventas. Abrir otra sesión de la misma sucursal para comprobar la actualización.
+2. Como administrador, crear/editar un producto, elegir foto, guardar y comprobar la miniatura. Cambiar y quitar la foto; volver a abrir la ficha.
+3. Intentar crear el mismo nombre cambiando mayúsculas, espacios o tildes: debe mostrarse el existente y bloquear Guardar.
+4. Probar 360, 768, 1024 y 1440 px, girar el teléfono y alternar tema. El botón Nueva venta debe abrir POS; Instalar app sólo aparece cuando el navegador permite ofrecer la instalación o instrucciones de iOS.
+5. Mantener la sesión más de 15 minutos y seguir operando; probar una desconexión breve. La sesión no debe cerrarse por un fallo de red.
+
+La comprobación manual con una sesión real del usuario y cámara física queda pendiente; las pruebas anteriores usaron identidad y datos aislados.

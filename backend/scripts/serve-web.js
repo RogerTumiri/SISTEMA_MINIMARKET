@@ -49,7 +49,7 @@ function createWebApp({ root = path.resolve(__dirname, '../../frontend/build/web
 
   // El teléfono llama al mismo origen HTTPS; nunca a su propio localhost.
   // Destino fijo y solo rutas de la aplicación: no es un proxy abierto.
-  app.use(['/api/v1', '/uploads'], (req, res) => {
+  app.use(['/api/v1', '/uploads', '/socket.io'], (req, res) => {
     if (req.headers.origin) {
       try {
         if (new URL(req.headers.origin).host !== req.headers.host) return res.sendStatus(403);
@@ -63,7 +63,7 @@ function createWebApp({ root = path.resolve(__dirname, '../../frontend/build/web
       for (const [key, value] of Object.entries(response.headers)) {
         if (!['connection', 'transfer-encoding', 'access-control-allow-origin'].includes(key) && value !== undefined) res.setHeader(key, value);
       }
-      res.setHeader('Cache-Control', 'no-store');
+      if(!req.originalUrl.startsWith('/uploads/img/productos/') || response.statusCode!==200)res.setHeader('Cache-Control', 'no-store');
       response.pipe(res);
     });
     upstream.setTimeout(60000, () => upstream.destroy(new Error('API timeout')));
@@ -82,6 +82,34 @@ function createWebApp({ root = path.resolve(__dirname, '../../frontend/build/web
   return app;
 }
 
+// Socket.IO comparte origen con Flutter. Sólo se permite el destino local fijo.
+function attachRealtime(server, backendPort = 3001) {
+  server.on('upgrade', (req, socket, head) => {
+    if (!/^\/socket\.io\/(?:\?|$)/.test(req.url || '')) { socket.destroy(); return; }
+    try {
+      if(req.headers.origin && new URL(req.headers.origin).host!==req.headers.host){socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;}
+    }catch{socket.destroy();return;}
+    const headers={...req.headers,host:`127.0.0.1:${backendPort}`};
+    for(const key of ['origin','forwarded','x-forwarded-for','x-forwarded-host','x-forwarded-proto'])delete headers[key];
+    const upstream=http.request({hostname:'127.0.0.1',port:backendPort,path:req.url,headers});
+    upstream.setTimeout(10000,()=>upstream.destroy());
+    upstream.on('upgrade',(response,remote,remoteHead)=>{
+      upstream.setTimeout(0);
+      let handshake='HTTP/1.1 101 Switching Protocols\r\n';
+      for(let i=0;i<response.rawHeaders.length;i+=2)handshake+=response.rawHeaders[i]+': '+response.rawHeaders[i+1]+'\r\n';
+      socket.write(handshake+'\r\n');
+      if(remoteHead.length)socket.write(remoteHead);
+      if(head.length)remote.write(head);
+      socket.on('error',()=>remote.destroy());remote.on('error',()=>socket.destroy());
+      socket.on('close',()=>remote.destroy());remote.on('close',()=>socket.destroy());
+      socket.pipe(remote).pipe(socket);
+    });
+    upstream.on('response',response=>{socket.end(`HTTP/1.1 ${response.statusCode} Rejected\r\nConnection: close\r\n\r\n`);response.resume();});
+    upstream.on('error',()=>socket.destroy());upstream.end();
+  });
+  return server;
+}
+
 if (require.main === module) {
   require('dotenv').config({ path: path.resolve(__dirname, '../../.runtime/web.env') });
   const app = createWebApp();
@@ -89,14 +117,14 @@ if (require.main === module) {
   const key = process.env.WEB_TLS_KEY;
   if (Boolean(cert) !== Boolean(key)) throw new Error('Configure WEB_TLS_CERT y WEB_TLS_KEY juntos.');
   if (cert && key) {
-    https.createServer({ cert: fs.readFileSync(cert), key: fs.readFileSync(key), minVersion: 'TLSv1.2' }, app)
+    attachRealtime(https.createServer({ cert: fs.readFileSync(cert), key: fs.readFileSync(key), minVersion: 'TLSv1.2' }, app))
       .listen(Number(process.env.WEB_HTTPS_PORT || 8443), process.env.WEB_HTTPS_HOST || '0.0.0.0',
         () => console.log('MiniMarket HTTPS disponible para la red configurada.'));
   }
   const httpHost = process.env.WEB_HTTP_HOST || '127.0.0.1';
-  app.listen(8080, httpHost, () => {
+  attachRealtime(http.createServer(app)).listen(8080, httpHost, () => {
     const displayHost = httpHost === '0.0.0.0' ? '<IP-DE-ESTA-PC>' : 'localhost';
     console.log(`MiniMarket Pro: http://${displayHost}:8080`);
   });
 }
-module.exports = { createWebApp };
+module.exports = { createWebApp, attachRealtime };
