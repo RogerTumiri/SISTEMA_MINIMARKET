@@ -26,6 +26,7 @@ class _Auth extends AuthNotifier {
   @override
   AuthState build() => signedIn();
   void signOut() => state = const AuthUnauthenticated();
+  void expire() => state = AuthError('Su sesión expiró, inicie sesión nuevamente');
   void signIn() => state = signedIn();
 }
 
@@ -253,5 +254,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(container.read(cartProvider), isEmpty);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('session expiry retains the cart for the same account', (tester) async {
+    final (container, _) = await mount(tester);
+    final router=container.read(routerProvider);router.go('/pos');await tester.pumpAndSettle();
+    container.read(cartProvider.notifier).addOrUpdate(CartItem(productoId:'product',nombre:'Arroz',precioUnitario:12,precioCosto:8));
+    final auth=container.read(authProvider.notifier) as _Auth;
+    auth.expire();await tester.pump();await tester.pump(const Duration(milliseconds:300));
+    expect(router.routeInformationProvider.value.uri.path,'/login');
+    auth.signIn();await tester.pumpAndSettle();router.go('/pos');await tester.pumpAndSettle();
+    expect(container.read(cartProvider).single.nombre,'Arroz');
   });
 }

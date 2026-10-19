@@ -21,3 +21,15 @@ Antes de los cambios: backend 20/20 y Flutter 60/60. Las pruebas HTTP necesitan 
 ## A2. Duplicados detectados
 
 Diagnóstico de solo lectura: cuatro productos, un grupo de nombres duplicados, ningún código duplicado por empresa. Coca Cola: código 777, stock 100, cero ventas; código 123456, stock 126, seis ventas. El usuario confirmó que son el mismo producto y pidió preparar la fusión. No se han borrado ni fusionado registros ni aplicado el índice único.
+
+## A3. Renovación de sesión
+
+Causa reproducida: auth_sessions vencía en 15 minutos, igual que el JWT. Una renovación a los 16 minutos se rechazaba. El interceptor también borraba los tokens ante errores de red y excluía /auth/me de la renovación.
+
+Cambios: acceso de 15 minutos, sesión renovable de 7 días por defecto (SESSION_IDLE_SECONDS configurable de 30 minutos a 30 días), rotación del token de renovación y extensión de la vigencia. Cliente con renovación preventiva, petición única compartida entre solicitudes simultáneas, reintento de peticiones y protección contra respuestas 401 tardías. Un fallo de red/503 conserva los tokens. Un rechazo de renovación muestra «Su sesión expiró, inicie sesión nuevamente». El carrito se conserva para la misma cuenta tras expirar y se descarta al salir explícitamente o cambiar de cuenta. Se registran motivos sin tokens ni contraseñas.
+
+Archivos: auth.service.ts, session_interceptor.dart, dio_client.dart, auth_provider.dart, pos_screen.dart y .env.example. Pruebas nuevas: session-renewal.test.ts, session_renewal_test.dart y ampliación de navigation_state_test.dart.
+
+Resultados: backend 22/22; Flutter 66/66; TypeScript compila. Incluye expiración, tres 401 simultáneos, renovación preventiva, 503, rechazo definitivo y carrito tras reingreso.
+
+Verificación manual: iniciar una sesión nueva (las anteriores conservan su vencimiento previo), trabajar más de 16 minutos; interrumpir temporalmente la conexión y restaurarla; verificar que un corte no borre la sesión. Revocar la cuenta desde Administración: debe solicitar nuevo acceso. La memoria del carrito se conserva durante esa reautenticación, no después de cerrar completamente el navegador.

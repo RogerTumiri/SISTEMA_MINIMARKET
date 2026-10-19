@@ -1,0 +1,57 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:minimarket_flutter/core/network/session_interceptor.dart';
+import 'package:minimarket_flutter/core/storage/session_storage.dart';
+
+class _Adapter implements HttpClientAdapter {
+  _Adapter(this.respond);
+  final FutureOr<ResponseBody> Function(RequestOptions) respond;
+  @override Future<ResponseBody> fetch(RequestOptions options,Stream<Uint8List>? requestStream,Future<void>? cancelFuture)async=>respond(options);
+  @override void close({bool force=false}){}
+}
+ResponseBody jsonBody(Object body,[int status=200])=>ResponseBody.fromString(jsonEncode(body),status,headers:{Headers.contentTypeHeader:['application/json']});
+String token(int seconds)=>'header.${base64Url.encode(utf8.encode(jsonEncode({'exp':DateTime.now().millisecondsSinceEpoch~/1000+seconds})))}.signature';
+
+void main(){
+  test('three concurrent 401s renew once and all requests retry, including auth/me',()async{
+    final storage=SessionStorage(persistent:false);await storage.write(key:'access_token',value:'old');await storage.write(key:'refresh_token',value:'refresh');
+    var refreshes=0,ended=0,accepted=0;
+    final gate=Completer<void>();
+    final dio=Dio(BaseOptions(baseUrl:'http://test.invalid/api/v1'));
+    final refresh=Dio(BaseOptions(baseUrl:dio.options.baseUrl));
+    refresh.httpClientAdapter=_Adapter((r)async{refreshes++;await gate.future;return jsonBody({'data':{'accessToken':token(900),'refreshToken':'rotated'}});});
+    dio.httpClientAdapter=_Adapter((r){
+      if(r.headers['Authorization']=='Bearer old')return jsonBody({'error':{'code':'TOKEN_INVALIDO'}},401);
+      accepted++;return jsonBody({'ok':true});
+    });
+    final interceptor=SessionInterceptor(dio:dio,refreshClient:refresh,storage:storage,onExpired:()=>ended++,proactive:false);
+    dio.interceptors.add(interceptor);
+    final requests=Future.wait(['/ventas','/cajas/activa','/auth/me'].map(dio.get));
+    await Future<void>.delayed(const Duration(milliseconds:20));gate.complete();
+    await requests;expect(refreshes,1);expect(accepted,3);expect(ended,0);
+    expect(await storage.read(key:'refresh_token'),'rotated');interceptor.dispose();dio.close();
+  });
+  test('expired access token renews before request',()async{
+    final storage=SessionStorage(persistent:false);await storage.write(key:'access_token',value:token(-30));await storage.write(key:'refresh_token',value:'refresh');
+    var refreshed=false;
+    final dio=Dio(BaseOptions(baseUrl:'http://test.invalid/api/v1'));
+    final refresh=Dio(BaseOptions(baseUrl:dio.options.baseUrl));
+    refresh.httpClientAdapter=_Adapter((r){refreshed=true;return jsonBody({'data':{'accessToken':token(900),'refreshToken':'new'}});});
+    dio.httpClientAdapter=_Adapter((r){expect(refreshed,true);return jsonBody({'ok':true});});
+    final interceptor=SessionInterceptor(dio:dio,refreshClient:refresh,storage:storage,onExpired:()=>fail('Unexpected logout'),proactive:false);
+    dio.interceptors.add(interceptor);await dio.get('/ventas');interceptor.dispose();dio.close();
+  });
+  for(final status in [503,401])test('refresh $status ${status==503?'preserves':'ends'} session',()async{
+    final storage=SessionStorage(persistent:false);await storage.write(key:'access_token',value:token(-30));await storage.write(key:'refresh_token',value:'refresh');
+    var ended=0;final dio=Dio(BaseOptions(baseUrl:'http://test.invalid/api/v1'));
+    final refresh=Dio(BaseOptions(baseUrl:dio.options.baseUrl));
+    refresh.httpClientAdapter=_Adapter((r)=>jsonBody({'error':{'code':'TOKEN_INVALIDO'}},status));
+    final interceptor=SessionInterceptor(dio:dio,refreshClient:refresh,storage:storage,onExpired:()=>ended++,proactive:false);
+    dio.interceptors.add(interceptor);await expectLater(dio.get('/ventas'),throwsA(isA<DioException>()));
+    expect(ended,status==401?1:0);expect(await storage.read(key:'refresh_token'),status==401?null:'refresh');
+    interceptor.dispose();dio.close();
+  });
+}

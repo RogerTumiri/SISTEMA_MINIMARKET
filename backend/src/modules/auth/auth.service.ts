@@ -6,6 +6,13 @@ import { AppError } from '@shared/utils/AppError';
 import { hashPassword, verifyPassword } from '@shared/security/password';
 import { newSecret, encryptSecret, decryptSecret, opaqueToken, tokenHash, verifyTotp, recoveryCode, recoveryHash } from '@shared/security/totp';
 import { audit, requestContext } from '@modules/auditoria/audit';
+import { logger } from '@shared/utils/logger';
+
+function sessionIdleSeconds() {
+  const seconds=Number(process.env.SESSION_IDLE_SECONDS || 604800);
+  if(!Number.isInteger(seconds) || seconds<1800 || seconds>2592000) throw new Error('SESSION_IDLE_SECONDS debe estar entre 1800 y 2592000');
+  return seconds;
+}
 
 const invalid = (message = 'Credenciales o código incorrectos') => new AppError('CREDENCIALES_INVALIDAS', message, 401);
 const publicUser = (u: any) => ({
@@ -30,7 +37,7 @@ export class AuthService {
   private async session(m: EntityManager, u: any) {
     const refresh = opaqueToken();
     const [s] = await m.query(`INSERT INTO auth_sessions(usuario_id,refresh_hash,session_version,expira_en)
-      VALUES($1,$2,$3,now()+interval '15 minutes') RETURNING *`,[u.id,tokenHash(refresh),u.session_version]);
+      VALUES($1,$2,$3,now()+$4*interval '1 second') RETURNING *`,[u.id,tokenHash(refresh),u.session_version,sessionIdleSeconds()]);
     await m.query('UPDATE usuarios SET intentos_fallidos=0,bloqueado_hasta=NULL,ultimo_login=now() WHERE id=$1',[u.id]);
     await audit('LOGIN_EXITOSO','usuarios',u.id,{resultado:'ACEPTADO'},m,u.id);
     return {accessToken:signAccessToken({sub:u.id,username:u.username,rol:u.rol,sid:s.id,version:u.session_version}),
@@ -144,14 +151,15 @@ export class AuthService {
         WHERE s.refresh_hash=$1 FOR UPDATE OF s`,[tokenHash(token)]);
       if(!s || s.revocada || !s.activo || !s.mfa_enabled || s.deleted_at || s.current_version!==s.session_version || new Date(s.expira_en).getTime()<=Date.now()) return null;
       const refresh=opaqueToken();
-      await m.query('UPDATE auth_sessions SET refresh_hash=$2 WHERE id=$1',[s.id,tokenHash(refresh)]);
+      await m.query("UPDATE auth_sessions SET refresh_hash=$2,expira_en=now()+$3*interval '1 second' WHERE id=$1",[s.id,tokenHash(refresh),sessionIdleSeconds()]);
       return {accessToken:signAccessToken({sub:s.usuario_id,username:s.username,rol:s.rol,sid:s.id,version:s.session_version}),
-        refreshToken:refresh,expiresIn:Math.max(0,Math.floor((new Date(s.expira_en).getTime()-Date.now())/1000))};
+        refreshToken:refresh,expiresIn:900};
     });
-    if(!result) throw new AppError('TOKEN_INVALIDO','La sesión expiró. Inicia sesión de nuevo.',401);
+    if(!result) { logger.info('session_ended',{reason:'refresh_expired_or_revoked'}); throw new AppError('TOKEN_INVALIDO','Su sesión expiró, inicie sesión nuevamente',401); }
     return result;
   }
   async logout(_token: string,userId: string) {
+    logger.info('session_ended',{reason:'explicit_logout',userId});
     await AppDataSource.transaction(async m=>{
       await m.query('UPDATE auth_sessions SET revocada=true WHERE usuario_id=$1',[userId]);
       await m.query('UPDATE auth_challenges SET consumido=true WHERE usuario_id=$1',[userId]);

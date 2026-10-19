@@ -10,6 +10,8 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/parsers.dart';
 import '../../../../core/utils/error_handler.dart';
 import '../../../../core/widgets/barcode_scanner_screen.dart';
+import '../../../auth/providers/auth_provider.dart';
+import '../../../auth/models/auth_state.dart';
 
 class CartItem {
   final String productoId;
@@ -34,7 +36,21 @@ class CartItem {
 
 class CartNotifier extends Notifier<List<CartItem>> {
   @override
-  List<CartItem> build() => [];
+  List<CartItem> build() {
+    // Retener el borrador durante una expiración; descartarlo al cerrar sesión
+    // explícitamente o al entrar con otra cuenta.
+    ref.keepAlive();
+    final auth=ref.read(authProvider);
+    var owner=auth is AuthAuthenticated?auth.user.id:null;
+    ref.listen(authProvider,(_,next){
+      if(next is AuthUnauthenticated){state=[];owner=null;}
+      if(next is AuthAuthenticated){
+        if(owner!=null&&owner!=next.user.id)state=[];
+        owner=next.user.id;
+      }
+    });
+    return [];
+  }
 
   void addOrUpdate(CartItem newItem) {
     final idx = state.indexWhere((i) => i.productoId == newItem.productoId);

@@ -14,7 +14,7 @@ class AuthNotifier extends Notifier<AuthState> {
   AuthState build() {
     ref.listen(sessionExpiryProvider, (_, next) {
       _pendingSession = null;
-      state = const AuthState.unauthenticated();
+      state = AuthState.error('Su sesión expiró, inicie sesión nuevamente');
     });
     Future.microtask(_initFromStorage);
     return const AuthState.initial();
@@ -28,13 +28,16 @@ class AuthNotifier extends Notifier<AuthState> {
       if (token != null) {
         final resp = await _dio.get(ApiConstants.me);
         final user = UsuarioModel.fromJson(resp.data['data'] as Map<String, dynamic>);
-        state = AuthState.authenticated(user: user, token: token);
+        state = AuthState.authenticated(user: user, token: await _storage.read(key: 'access_token') ?? token);
       } else {
         state = const AuthState.unauthenticated();
       }
     } catch (_) {
-      try { await _storage.deleteAll(); } catch (_) {}
-      state = const AuthState.unauthenticated();
+      // El interceptor elimina tokens únicamente si la renovación fue rechazada.
+      final token = await _storage.read(key: 'access_token');
+      state = AuthState.error(token == null
+        ? 'Su sesión expiró, inicie sesión nuevamente'
+        : 'No se pudo conectar al servidor. Tu sesión se conserva; intenta nuevamente cuando vuelva la conexión.');
     }
   }
 
