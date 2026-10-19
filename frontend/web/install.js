@@ -10,6 +10,13 @@
   const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const android = /Android/.test(navigator.userAgent);
+  const availabilityListeners = new Set();
+  const canInstall = () => !installed && (ios || (!!pendingPrompt && window.isSecureContext));
+  window.miniMarketSubscribeInstall = callback => {
+    availabilityListeners.add(callback);
+    callback(canInstall());
+    return () => availabilityListeners.delete(callback);
+  };
 
   window.addEventListener('beforeinstallprompt', event => {
     event.preventDefault();
@@ -23,6 +30,7 @@
   });
 
   function update() {
+    for (const callback of availabilityListeners) callback(canInstall());
     if (!dialog) return;
     const status = dialog.querySelector('[data-status]');
     const action = dialog.querySelector('[data-install]');

@@ -1,7 +1,6 @@
 import '../../../../core/widgets/product_ranking_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/network/business_revision.dart';
 import '../../../../core/constants/api_constants.dart';
@@ -177,51 +176,6 @@ class DashboardScreen extends ConsumerWidget {
                 .map((card) => SizedBox(width: width, child: card))
                 .toList());
       }),
-      const SizedBox(height: 24),
-      Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-            color: context.colors.primary50,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: context.colors.primary100)),
-        child: LayoutBuilder(builder: (_, box) {
-          final label =
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(
-                cash == null
-                    ? 'Todo listo para una nueva jornada'
-                    : 'Continúa con tu próxima venta',
-                style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 16,
-                    color: context.colors.dark
-                        ? context.colors.primaryInk
-                        : AppColors.primary900)),
-            const SizedBox(height: 6),
-            Text(
-                cash == null
-                    ? 'Abre tu caja y registra las ventas del negocio.'
-                    : 'Busca un producto, agrégalo al carrito y cobra.',
-                style: TextStyle(
-                    fontSize: 13, color: context.colors.textSecondary)),
-          ]);
-          final action = FilledButton.icon(
-              onPressed: () => context.go('/pos'),
-              icon: const Icon(Icons.add_rounded, size: 20),
-              label: Text(cash == null ? 'Abrir caja' : 'Nueva venta'));
-          if (box.maxWidth < 620) {
-            return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [label, const SizedBox(height: 16), action]);
-          }
-          return Row(children: [
-            Expanded(child: label),
-            const SizedBox(width: 24),
-            action
-          ]);
-        }),
-      ),
       if (isAdmin) ...[
         const SizedBox(height: 24),
         LayoutBuilder(builder: (_, box) {

@@ -208,4 +208,15 @@ void main() {
     expect(find.text('Reintentar'), findsOneWidget);
     expect(find.text('Bs. 0.00'), findsNothing);
   });
+
+  for(final width in [360.0,768.0,1024.0,1440.0]) {
+    testWidgets('new sale action works at width $width without old banner', (tester) async {
+      await _mount(tester,Size(width,900));
+      expect(find.text('Tu negocio, al día'),findsNothing);
+      expect(find.text('Continúa con tu próxima venta'),findsNothing);
+      final action=width>=900?find.text('Nueva venta'):find.byTooltip('Nueva venta');
+      expect(action,findsOneWidget);await tester.tap(action);await tester.pumpAndSettle();
+      expect(find.text('page-pos'),findsOneWidget);expect(tester.takeException(),isNull);
+    });
+  }
 }

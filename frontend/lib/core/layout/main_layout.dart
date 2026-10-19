@@ -58,7 +58,7 @@ class MainLayout extends ConsumerWidget {
                 maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           if (wide) ...[
-            const InstallAppButton(),
+            FilledButton.icon(onPressed:()=>navigate('/pos'),icon:const Icon(Icons.add,size:18),label:const Text('Nueva venta')),
             const SizedBox(width: 16),
             Container(width: 1, height: 28, color: context.colors.border),
             const SizedBox(width: 12),
@@ -92,7 +92,7 @@ class MainLayout extends ConsumerWidget {
                       ))
                   .toList(),
             ),
-          if (!wide) const InstallAppButton(compact: true),
+          if (!wide) IconButton(onPressed:()=>navigate('/pos'),tooltip:'Nueva venta',icon:const Icon(Icons.add_shopping_cart_outlined)),
           if (isAdmin) const ExpiryNotifications(),
           const ThemeModeButton(),
           _AccountMenu(
@@ -115,11 +115,13 @@ class MainLayout extends ConsumerWidget {
       ]),
       // También se aplica al navegador móvil y a la app instalada.
       bottomNavigationBar: !wide
-          ? CurvedModuleNavigation(
+          ? Column(mainAxisSize:MainAxisSize.min,children:[
+            const Align(alignment:Alignment.centerLeft,child:InstallAppButton(compact:true)),
+            CurvedModuleNavigation(
               destinations: primary,
               selected: selected,
               onSelected: (i) => navigate(primary[i].route),
-            )
+            )])
           : null,
     );
   }
@@ -245,16 +247,7 @@ class _Sidebar extends StatelessWidget {
                 ],
               ])),
           const Divider(),
-          Padding(
-              padding: EdgeInsets.all(20),
-              child: Row(children: [
-                Icon(Icons.store_outlined,
-                    size: 18, color: context.colors.textSecondary),
-                SizedBox(width: 10),
-                Text('Tu negocio, al día',
-                    style: TextStyle(
-                        fontSize: 12, color: context.colors.textSecondary)),
-              ])),
+          const Padding(padding:EdgeInsets.all(20),child:InstallAppButton()),
         ]),
       );
 }

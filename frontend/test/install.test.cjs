@@ -21,7 +21,7 @@ function browser({ secure = true, installed = false, host = 'minimarket.example'
     fetch: async () => ({ok:true,json:async()=>({android:release})}),
   });
   window.miniMarketShowInstall();
-  return { events, elements, dialog };
+  return { events, elements, dialog,window };
 }
 
 test('install button is offered only with a browser prompt and is consumed once', async () => {
@@ -63,6 +63,17 @@ test('installed event prevents offering another installation', () => {
   b.events.appinstalled();
   assert.match(b.elements['[data-status]'].textContent, /ya está instalada/);
   assert.equal(b.elements['[data-install]'].hidden, true);
+});
+
+test('Flutter button visibility follows prompt, installation and iOS support',()=>{
+  const b=browser();const values=[];
+  const stop=b.window.miniMarketSubscribeInstall(value=>values.push(value));
+  assert.deepEqual(values,[false]);
+  b.events.beforeinstallprompt({preventDefault(){}});assert.equal(values.at(-1),true);
+  b.events.appinstalled();assert.equal(values.at(-1),false);
+  stop();
+  const ios=[];browser({ios:true}).window.miniMarketSubscribeInstall(value=>ios.push(value));assert.deepEqual(ios,[true]);
+  const installed=[];browser({ios:true,installed:true}).window.miniMarketSubscribeInstall(value=>installed.push(value));assert.deepEqual(installed,[false]);
 });
 test('iPhone instructions, insecure context and localhost sharing are explicit', () => {
   assert.match(browser({ ios: true }).elements['[data-status]'].textContent, /Compartir/);

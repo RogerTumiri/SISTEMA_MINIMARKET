@@ -52,3 +52,13 @@ Verificación manual: escribir «  COCA   CÓLA » en Nuevo producto; comprobar 
 El usuario canceló la fusión y pidió borrar el producto más reciente. Se verificaron fechas: 123456 se creó el 18/10/2026 a las 02:15 UTC; 777 a las 23:00 UTC. Después de un nuevo respaldo se retiró 777 mediante baja lógica (activo=false, deleted_at), conservando compras, lotes y movimientos para trazabilidad. Se mantuvo 123456 con stock 126, precio 20 y costo 18,95. No se sumaron existencias ni se modificaron precios.
 
 El índice único productos_nombre_empresa quedó APLICADO con la migración 012 sobre registros no retirados; incluye productos inactivos, que reservan su nombre. El trigger y la consulta también detectan los retirados para proponer reactivación. La propuesta de fusión quedó cancelada. Reversión SQL disponible; las migraciones nunca borran filas. Integración comercial, backend 22/22 y Flutter 67/67 aprobados nuevamente.
+
+## B1. Acciones e instalación
+
+Causa: Instalar app se mostraba siempre en la cabecera web, sin atender al estado de instalación; la llamada a venta estaba duplicada en un contenedor del dashboard.
+
+Cambios: instalación al pie izquierdo del menú (o junto al área inferior en móvil), botón Nueva venta en cabecera, eliminación del contenedor de la próxima venta. Visibilidad sincronizada con beforeinstallprompt/appinstalled; oculta en navegadores no compatibles o aplicación instalada. En iOS abre las instrucciones de Safari.
+
+Archivos: main_layout.dart, dashboard_screen.dart, install_app_button.dart, plataformas app_install_web/stub.dart, web/install.js; pruebas install.test.cjs y navigation_test.dart. Capturas del dashboard actualizadas y revisadas.
+
+Resultados: 6/6 pruebas de instalación web; 71/71 Flutter, incluidos 360/768/1024/1440 px; backend 22/22. Verificación manual: en Chrome/Edge con instalación habilitada pulsar el botón inferior y aceptar el diálogo nativo; tras instalar debe desaparecer. En Safari iOS revisar la indicación Compartir → Agregar a inicio. Nueva venta debe abrir POS en cada tamaño.
