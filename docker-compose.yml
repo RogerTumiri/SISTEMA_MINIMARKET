@@ -152,7 +152,7 @@ services:
     container_name: minimarket_nginx
     restart: unless-stopped
     volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./frontend/build/web:/usr/share/nginx/html:ro
     ports: ["80:80"]
     depends_on: [backend]
