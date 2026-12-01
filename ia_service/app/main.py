@@ -1,5 +1,4 @@
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from app.api import predicciones, sugerencias
 import logging
@@ -52,13 +51,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Sin CORS: solo el backend llama a este servicio (127.0.0.1 + X-Service-Key);
+# ningún navegador debe poder consultarlo directamente.
 
 @app.middleware('http')
 async def require_backend(request: Request, call_next):

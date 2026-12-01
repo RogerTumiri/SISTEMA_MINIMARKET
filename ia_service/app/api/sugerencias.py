@@ -6,13 +6,14 @@ from app.database.connection import get_db
 from pydantic import BaseModel, Field
 from typing import Optional
 import logging
+from app.services.replenishment_service import replenishment_plan
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
 class AprobarBody(BaseModel):
-    cantidad_aprobada: float = Field(gt=0, description="Cantidad aprobada para la recompra")
+    cantidad_aprobada: int = Field(gt=0, description="Unidades enteras aprobadas para la recompra")
     observaciones: Optional[str] = None
 
 
@@ -34,11 +35,13 @@ async def listar_sugerencias(
             SELECT sr.id, sr.producto_id, p.nombre as producto_nombre,
                    sr.proveedor_id, pv.nombre_empresa as proveedor_nombre,
                    sr.cantidad_sugerida, sr.fecha_limite_pedido, sr.estado,
-                   sr.cantidad_aprobada, sr.created_at
+                   sr.cantidad_aprobada, sr.created_at,
+                   p.stock_actual,p.stock_minimo,pia.unidades_predichas,pia.evaluacion
             FROM sugerencias_recompra sr
             JOIN productos p ON p.id = sr.producto_id
             LEFT JOIN proveedores pv ON pv.id = sr.proveedor_id
-            WHERE sr.estado = :estado
+            LEFT JOIN LATERAL (SELECT unidades_predichas,evaluacion FROM predicciones_ia WHERE producto_id=p.id AND periodo_dias=30 ORDER BY fecha_prediccion DESC LIMIT 1) pia ON true
+            WHERE sr.estado = :estado AND p.activo AND p.deleted_at IS NULL
             ORDER BY sr.fecha_limite_pedido ASC NULLS LAST, sr.created_at DESC
         """), {"estado": estado}).fetchall()
     except OperationalError:
@@ -56,9 +59,15 @@ async def listar_sugerencias(
             "estado":              r[7],
             "cantidad_aprobada":   float(r[8]) if r[8] else None,
             "created_at":          str(r[9]),
+            "reposicion": replenishment_plan(r[10], r[11], {'30_dias': float(r[12] or 0)}, r[13]),
+            "origen": (r[13] or {}).get('origen', {}),
         }
         for r in rows
     ]
+    if estado == 'PENDIENTE':
+        data = [item for item in data if item['reposicion']['cantidad_sugerida'] > 0]
+        for item in data:
+            item['cantidad_sugerida'] = item['reposicion']['cantidad_sugerida']
     return {"success": True, "data": data, "total": len(data)}
 
 
@@ -85,6 +94,15 @@ async def aprobar_sugerencia(
 ):
     """Aprueba una sugerencia de recompra."""
     try:
+        current = db.execute(text("""SELECT p.stock_actual,p.stock_minimo,pia.unidades_predichas,pia.evaluacion
+            FROM sugerencias_recompra sr JOIN productos p ON p.id=sr.producto_id
+            JOIN LATERAL (SELECT unidades_predichas,evaluacion FROM predicciones_ia WHERE producto_id=p.id AND periodo_dias=30 ORDER BY fecha_prediccion DESC LIMIT 1) pia ON true
+            WHERE sr.id=:id AND sr.estado='PENDIENTE' AND p.activo AND p.deleted_at IS NULL FOR UPDATE OF sr,p"""), {'id': id}).fetchone()
+        if current is None:
+            raise HTTPException(status_code=404, detail='Sugerencia no encontrada o ya procesada')
+        plan = replenishment_plan(current[0], current[1], {'30_dias': float(current[2])}, current[3])
+        if body.cantidad_aprobada != plan['cantidad_sugerida']:
+            raise HTTPException(status_code=409, detail='El stock o la predicción cambió. Actualiza la sugerencia antes de aprobar.')
         result = db.execute(text("""
             UPDATE sugerencias_recompra
             SET estado = 'APROBADA',
@@ -100,6 +118,7 @@ async def aprobar_sugerencia(
 
         return {"success": True, "message": "Sugerencia aprobada"}
     except HTTPException:
+        db.rollback()
         raise
     except Exception as e:
         db.rollback()
