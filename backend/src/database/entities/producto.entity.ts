@@ -33,11 +33,15 @@ export class Producto {
   @JoinColumn({ name: 'unidad_medida_id' })
   unidad_medida!: UnidadMedida;
 
-  @Column({ length: 50, unique: true, nullable: true })
+  @Column({ length: 200, unique: true, nullable: true })
   codigo_barras?: string;
 
   @Column({ length: 200 })
   nombre!: string;
+
+  // Tamaño o contenido comercial ("2 L"). Cada tamaño es un producto distinto.
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  presentacion?: string | null;
 
   @Column({ type: 'text', nullable: true })
   descripcion?: string;
@@ -47,6 +51,13 @@ export class Producto {
 
   @Column({ type: 'numeric', precision: 12, scale: 2 })
   precio_venta!: number;
+
+  // Calculados por las recepciones de compra (costo por unidad base).
+  @Column({ name: 'costo_promedio', type: 'numeric', precision: 14, scale: 4, nullable: true })
+  costo_promedio?: number | string | null;
+
+  @Column({ name: 'ultimo_costo', type: 'numeric', precision: 14, scale: 4, nullable: true })
+  ultimo_costo?: number | string | null;
 
   // margen_ganancia es columna generada, la leemos pero no escribimos
   @Column({ type: 'numeric', precision: 5, scale: 2, insert: false, update: false, nullable: true })
@@ -63,6 +74,10 @@ export class Producto {
 
   @Column({ length: 500, nullable: true })
   imagen_url?: string;
+
+  // La imagen actual es ilustrativa: falta la foto real (migración 026).
+  @Column({ name: 'imagen_ilustrativa', default: false })
+  imagen_ilustrativa!: boolean;
 
   @Column({ default: false })
   aplica_impuesto!: boolean;
@@ -82,8 +97,16 @@ export class Producto {
   @DeleteDateColumn({ type: 'timestamptz' })
   deleted_at?: Date;
 
+  @Column({ default: false })
+  stock_requiere_conteo!: boolean;
+  @Column({ default: false })
+  precio_requiere_confirmacion!: boolean;
+  @Column({ type: 'date', nullable: true })
+  precio_referencia_fecha?: string;
+
   // Virtual: calculado en app
   get estado_stock(): string {
+    if (this.stock_requiere_conteo) return 'REQUIERE_CONTEO';
     if (this.stock_actual <= 0) return 'SIN_STOCK';
     if (this.stock_actual <= this.stock_minimo) return 'CRITICO';
     if (this.stock_actual <= 2 * this.stock_minimo) return 'BAJO';

@@ -30,6 +30,9 @@ test('same-origin API preserves body and authentication; foreign origins are rej
   assert.match((await fetch(base+'/uploads/img/productos/test.webp')).headers.get('cache-control'),/immutable/);
   assert.deepEqual(await response.json(), { url: '/api/v1/example?q=1', body: '{"cantidad":2}', auth: 'Bearer test-only' });
   assert.equal((await fetch(base + '/api/v1/example', { headers: { Origin: 'https://unrelated.example' } })).status, 403);
+  for(const hostname of ['localhost.attacker.invalid','127.0.0.1.attacker.invalid']) {
+    assert.equal((await fetch(base+'/api/v1/example',{headers:{Origin:`http://${hostname}:${web.address().port}`}})).status,403);
+  }
   assert.equal((await fetch(base + '/missing.js')).status, 404);
   assert.equal((await fetch(base + '/dashboard')).status, 200);
   const health = await (await fetch(base + '/health-local')).json();
@@ -69,7 +72,7 @@ test('Android download remains unavailable until its artifact and checksum match
   assert.equal((await(await fetch(base+'/downloads/android')).json()).android.url,'/downloads/minimarket.apk');
   const response=await fetch(base+'/downloads/minimarket.apk');
   assert.equal(response.status,200);
-  assert.match(response.headers.get('content-disposition'),/attachment.*MiniMarket-Pro.apk/);
+  assert.match(response.headers.get('content-disposition'),/attachment.*PredictStock.apk/);
   assert.deepEqual(Buffer.from(await response.arrayBuffer()),bytes);
   fs.writeFileSync(apk,'modified-test-data-with-different-size');
   assert.equal((await(await fetch(base+'/downloads/android')).json()).android,null);

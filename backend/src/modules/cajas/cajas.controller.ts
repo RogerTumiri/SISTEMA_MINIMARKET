@@ -12,7 +12,7 @@ export class CajasController {
     try {
       const { error, value } = Joi.object({
         monto_apertura: Joi.number().min(0).required(),
-        observaciones:  Joi.string().optional(),
+        observaciones:  Joi.string().trim().max(500).allow('').optional(),
       }).validate(req.body);
       if (error) throw new AppError('VALIDACION', error.message, 400);
 
@@ -27,7 +27,7 @@ export class CajasController {
     try {
       const { error, value } = Joi.object({
         monto_cierre:  Joi.number().min(0).required(),
-        observaciones: Joi.string().optional(),
+        observaciones: Joi.string().trim().max(500).allow('').optional(),
       }).validate(req.body);
       if (error) throw new AppError('VALIDACION', error.message, 400);
 

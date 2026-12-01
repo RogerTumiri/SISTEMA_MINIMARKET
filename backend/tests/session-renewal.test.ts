@@ -9,7 +9,8 @@ test('session can renew after the first access token expires',async()=>{
  const start=Date.now();let session:any;
  const user={id:'test-user',username:'seller',rol:'VENDEDOR',session_version:1};
  const manager={query:async(sql:string,args:any[]=[])=>{
-   if(sql.includes('INSERT INTO auth_sessions')){
+   if(sql.includes('FROM sucursales'))return [{id:args[0],nombre:'Jumbo'}];
+      if(sql.includes('INSERT INTO auth_sessions')){
      const lifetime=sql.includes("interval '15 minutes'")?900:Number(args[3]);
      session={id:'session',usuario_id:user.id,username:user.username,rol:user.rol,activo:true,mfa_enabled:true,current_version:1,session_version:1,expira_en:new Date(start+lifetime*1000)};
      return [session];

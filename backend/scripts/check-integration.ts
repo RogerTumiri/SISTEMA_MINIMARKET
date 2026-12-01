@@ -78,30 +78,49 @@ async function main(){
   console.log('PASS: enrollment, mandatory MFA, replay rejection, one-use recovery');
   const me=await sessionUser(recovered.accessToken);
   const company=me.empresaId,branch=me.sucursalId;
-  async function scoped(fn:(m:any)=>Promise<any>){
-   return requestContext.run({requestId:randomUUID(),userId:me.id,companyId:company,branchId:branch},()=>business.transaction(async(m:any)=>{
-    await m.query("SELECT set_config('app.empresa_id',$1,true),set_config('app.sucursal_id',$2,true),set_config('app.usuario_id',$3,true),set_config('app.solicitud_id',$4,true)",[company,branch,me.id,randomUUID()]);
+  async function scoped(fn:(m:any)=>Promise<any>,scopeBranch:string=branch){
+   return requestContext.run({requestId:randomUUID(),userId:me.id,companyId:company,branchId:scopeBranch},()=>business.transaction(async(m:any)=>{
+    await m.query("SELECT set_config('app.empresa_id',$1,true),set_config('app.sucursal_id',$2,true),set_config('app.usuario_id',$3,true),set_config('app.solicitud_id',$4,true)",[company,scopeBranch,me.id,randomUUID()]);
     return databaseScope.run(m,()=>fn(m));
    }));
   }
+  // Tienda única (migración 018): la base trae la tienda activa ...0002 y la tienda de
+  // ejemplo ...0003 («Líder», migración 013) desactivada. No se puede crear ni activar otra.
+  const inactiveBranch='00000000-0000-4000-8000-000000000003';
+  assert.equal(company,'00000000-0000-4000-8000-000000000001');assert.equal(branch,'00000000-0000-4000-8000-000000000002');
+  assert.deepEqual((await source.query('SELECT id FROM sucursales WHERE activa')).map((r:any)=>r.id),[branch]);
+  assert.equal((await source.query('SELECT activa FROM sucursales WHERE id=$1',[inactiveBranch]))[0].activa,false);
+  const singleStore=(e:any)=>/una sola tienda|cambiar la tienda/.test(e.message);
+  const otherCompany=randomUUID();
+  await source.query('INSERT INTO empresas(id,nombre) VALUES($1,$2)',[otherCompany,'Other']);
+  await assert.rejects(()=>source.query('INSERT INTO sucursales(id,empresa_id,nombre) VALUES($1,$2,$3)',[randomUUID(),otherCompany,'Other']),singleStore);
+  await assert.rejects(()=>source.query('INSERT INTO sucursales(id,empresa_id,nombre,activa) VALUES($1,$2,$3,false)',[randomUUID(),company,'Other']),singleStore);
+  await assert.rejects(()=>source.query('UPDATE sucursales SET activa=true WHERE id=$1',[inactiveBranch]),singleStore);
+  console.log('PASS: single active store, no second store, inactive sample store cannot be reactivated');
   assert.equal((await business.query('SELECT * FROM productos')).length,0);
+  // El stock inicial entra por un movimiento de ajuste (EXISTENCIA_INICIAL), nunca por la ficha.
   const p=await scoped(async(m:any)=>{
    const [unit]=await m.query('SELECT id FROM unidades_medida LIMIT 1');
    const {ProductosService}=require('../src/modules/productos/productos.service');
-   return new ProductosService().crear({nombre:'Prueba',unidad_medida_id:unit.id,precio_venta:10,precio_compra:4,stock_actual:10});
+   return new ProductosService().crear({nombre:'Prueba',unidad_medida_id:unit.id,precio_venta:10,precio_compra:4,stock_inicial:10,motivo_stock_inicial:'Conteo inicial de prueba'});
   });
   assert.equal(Number(p.stock_actual),10);
-  const otherCompany=randomUUID(),otherBranch=randomUUID();
-  await source.query('INSERT INTO empresas(id,nombre) VALUES($1,$2)',[otherCompany,'Other']);
-  await source.query('INSERT INTO sucursales(id,empresa_id,nombre) VALUES($1,$2,$3)',[otherBranch,otherCompany,'Other']);
-  await source.query('INSERT INTO proveedores(empresa_id,sucursal_id,nombre_empresa) VALUES($1,$2,$3)',[otherCompany,otherBranch,'Other supplier']);
+  const [initialMove]=await source.query("SELECT tipo_movimiento,referencia_tipo,cantidad_cambio FROM movimientos_inventario WHERE producto_id=$1",[p.id]);
+  assert.equal(initialMove.tipo_movimiento,'AJUSTE_ENTRADA');assert.equal(initialMove.referencia_tipo,'EXISTENCIA_INICIAL');assert.equal(Number(initialMove.cantidad_cambio),10);
+  // RLS sin contexto: el rol de la aplicación no ve filas aunque existan.
+  assert.equal((await source.query('SELECT * FROM productos')).length,1);
+  assert.equal((await business.query('SELECT * FROM productos')).length,0);
+  // RLS por sucursal: un contexto de la tienda inactiva no ve los datos de la activa, y viceversa.
+  await scoped(async(m:any)=>{assert.equal((await m.query('SELECT * FROM productos')).length,0);},inactiveBranch);
+  await source.query('INSERT INTO proveedores(empresa_id,sucursal_id,nombre_empresa) VALUES($1,$2,$3)',[company,inactiveBranch,'Other supplier']);
   await scoped(async(m:any)=>{assert.equal((await m.query("SELECT * FROM proveedores WHERE nombre_empresa='Other supplier'")).length,0);});
   const [foreign]=await source.query("SELECT id FROM proveedores WHERE nombre_empresa='Other supplier'");
   await assert.rejects(()=>scoped((m:any)=>m.query('UPDATE productos SET proveedor_id=$1 WHERE id=$2',[foreign.id,p.id])));
+  await assert.rejects(()=>scoped((m:any)=>m.query('INSERT INTO proveedores(empresa_id,sucursal_id,nombre_empresa) VALUES($1,$2,$3)',[company,inactiveBranch,'Forged supplier'])));
   await assert.rejects(()=>scoped((m:any)=>m.query('UPDATE productos SET stock_actual=30 WHERE id=$1',[p.id])));
   await assert.rejects(()=>scoped((m:any)=>m.query('UPDATE producto_precios SET precio_venta=1 WHERE producto_id=$1',[p.id])));
   await assert.rejects(()=>scoped((m:any)=>m.query('INSERT INTO producto_precios(empresa_id,sucursal_id,producto_id,precio_compra,precio_venta) VALUES($1,$2,$3,1,1)',[company,branch,p.id])));
-  console.log('PASS: RLS default deny, cross-tenant isolation, composite FK and ledger protection');
+  console.log('PASS: RLS default deny without context, store-scoped isolation, composite FK and ledger protection');
   await scoped(async()=>{
    const {CajasService}=require('../src/modules/cajas/cajas.service');
    await new CajasService().abrir(me.id,0);
@@ -141,7 +160,7 @@ async function main(){
   const client=supertest(app),header='Bearer '+recovered.accessToken;
   const auditorId=randomUUID();
   await source.query("INSERT INTO usuarios(id,rol_id,nombre_completo,email,username,password_hash,empresa_id,sucursal_id) SELECT $1,id,'Auditor','auditor@test.invalid','auditor',$2,$3,$4 FROM roles WHERE nombre='AUDITOR_GENERAL'",[auditorId,await hashPassword(password),company,branch]);
-  await assert.rejects(async()=>source.query("INSERT INTO usuarios(rol_id,nombre_completo,email,username,password_hash,empresa_id,sucursal_id) SELECT id,'Other auditor','second@test.invalid','second',$1,$2,$3 FROM roles WHERE nombre='AUDITOR_GENERAL'",[await hashPassword(password),otherCompany,otherBranch]));
+  await assert.rejects(async()=>source.query("INSERT INTO usuarios(rol_id,nombre_completo,email,username,password_hash,empresa_id,sucursal_id) SELECT id,'Other auditor','second@test.invalid','second',$1,$2,$3 FROM roles WHERE nombre='AUDITOR_GENERAL'",[await hashPassword(password),company,branch]));
   await client.patch('/usuarios/'+auditorId+'/toggle-activo').set('Authorization',header).expect(403);
   await client.post('/usuarios/'+auditorId+'/reset-password').set('Authorization',header).send({newPassword:'New-password-123'}).expect(403);
   const draft=await client.post('/compras').set('Authorization',header).send({estado:'BORRADOR',items:[{producto_id:p.id,cantidad:4,precio_unitario:3}]}).expect(201);
@@ -223,29 +242,36 @@ async function main(){
   await assert.rejects(()=>auth.login('seller',password));
   assert.ok((await source.query('SELECT bloqueado_hasta FROM usuarios WHERE id=$1',[sellerId]))[0].bloqueado_hasta);
   await source.query('UPDATE usuarios SET bloqueado_hasta=NULL,intentos_fallidos=0 WHERE id=$1',[sellerId]);
-  const seller=await auth.login('seller',password);
+  // Todas las cuentas completan MFA: el vendedor se enrola con TOTP y luego usa códigos de recuperación.
+  const sellerChallenge=await auth.login('seller',password);
+  assert.equal(sellerChallenge.mfaRequired,true);assert.equal(sellerChallenge.accessToken,undefined);
+  const sellerSecret=new URL(sellerChallenge.otpauthUri).searchParams.get('secret');
+  const seller=await auth.verifyMfa(sellerChallenge.challengeToken,totp(sellerSecret,Math.floor(Date.now()/30000)));
+  const sellerCodes:string[]=[...seller.recoveryCodes];
+  const sellerLogin=async(secretPassword:string)=>auth.verifyMfa((await auth.login('seller',secretPassword)).challengeToken,sellerCodes.shift()!);
   const rotated=await auth.refresh(seller.refreshToken);
   await assert.rejects(()=>auth.refresh(seller.refreshToken));
   await auth.changePassword(sellerId,password,'New-private-password-123');
   await assert.rejects(()=>sessionUser(rotated.accessToken));
-  const newSeller=await auth.login('seller','New-private-password-123');
-  const mailer=require('../src/config/mailer');let resetLink='';
-  const originalSend=mailer.sendPasswordResetEmail;
+  const newSeller=await sellerLogin('New-private-password-123');
+  // Recuperación por código de 6 dígitos: el correo se sustituye solo dentro de esta prueba.
+  const mailer=require('../src/config/mailer');let resetCode='';
+  const originalSend=mailer.sendPasswordResetCode,originalCheck=mailer.assertPasswordResetEmailAvailable;
   try{
-   mailer.sendPasswordResetEmail=async(_email:string,link:string)=>{resetLink=link;};
+   mailer.assertPasswordResetEmailAvailable=async()=>{};
+   mailer.sendPasswordResetCode=async(_email:string,code:string)=>{resetCode=code;};
    await auth.forgotPassword('seller@test.invalid');
-  }finally{mailer.sendPasswordResetEmail=originalSend;}
-  const resetParams=new URLSearchParams(resetLink.split('?')[1]);
-  const resetToken=resetParams.get('token')!;
-  const storedReset=(await source.query('SELECT reset_token FROM usuarios WHERE id=$1',[sellerId]))[0].reset_token;
-  assert.notEqual(storedReset,resetToken);
-  await auth.resetPassword(sellerId,resetToken,'Recovered-password-123');
-  await assert.rejects(()=>auth.resetPassword(sellerId,resetToken,'Another-password-123'));
+  }finally{mailer.sendPasswordResetCode=originalSend;mailer.assertPasswordResetEmailAvailable=originalCheck;}
+  assert.match(resetCode,/^\d{6}$/);
+  const storedReset=(await source.query('SELECT code_hash FROM password_reset_codes WHERE usuario_id=$1 ORDER BY creado_en DESC LIMIT 1',[sellerId]))[0].code_hash;
+  assert.notEqual(storedReset,resetCode);assert.equal(String(storedReset).includes(resetCode),false);
+  await auth.resetPassword('seller@test.invalid',resetCode,'Recovered-password-123');
+  await assert.rejects(()=>auth.resetPassword('seller@test.invalid',resetCode,'Another-password-123'));
   await assert.rejects(()=>sessionUser(newSeller.accessToken));
-  const afterReset=await auth.login('seller','Recovered-password-123');
+  const afterReset=await sellerLogin('Recovered-password-123');
   await source.query('UPDATE usuarios SET activo=false WHERE id=$1',[sellerId]);
   await assert.rejects(()=>sessionUser(afterReset.accessToken));
-  console.log('PASS: five-attempt lockout, refresh rotation, password change and deactivation revocation');
+  console.log('PASS: five-attempt lockout, seller MFA, refresh rotation, password change, reset code and deactivation revocation');
  }finally{
   for(const ds of [business,identity,source,destination,reader])if(ds?.isInitialized)await ds.destroy();
   for(const db of databases)await admin.query('DROP DATABASE '+db+' WITH (FORCE)');

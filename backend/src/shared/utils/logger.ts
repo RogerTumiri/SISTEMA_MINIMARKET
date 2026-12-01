@@ -20,8 +20,9 @@ export const logger = winston.createLogger({
     new winston.transports.Console(),
     ...(process.env.NODE_ENV === 'production'
       ? [
-          new winston.transports.File({ filename: 'logs/error.log', level: 'error' }),
-          new winston.transports.File({ filename: 'logs/combined.log' }),
+          // Rotación: hasta 5 archivos de 5 MB por tipo; se descartan los más antiguos.
+          new winston.transports.File({ filename: 'logs/error.log', level: 'error', maxsize: 5 * 1024 * 1024, maxFiles: 5, tailable: true }),
+          new winston.transports.File({ filename: 'logs/combined.log', maxsize: 5 * 1024 * 1024, maxFiles: 5, tailable: true }),
         ]
       : []),
   ],

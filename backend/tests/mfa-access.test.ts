@@ -32,7 +32,8 @@ test('MFA preserves concurrent challenges, explains reused/expired codes and sti
     if(sql.startsWith('UPDATE auth_challenges SET intentos'))challenges.get(args[0]).intentos++;
     if(sql.includes('intentos_fallidos=LEAST'))user.intentos_fallidos++;
     if(sql.startsWith('UPDATE usuarios SET mfa_last_step'))user.mfa_last_step=args[1];
-    if(sql.includes('INSERT INTO auth_sessions'))return [{id:'00000000-0000-4000-8000-000000000002'}];
+    if(sql.includes('FROM sucursales'))return [{id:args[0],nombre:'Jumbo'}];
+      if(sql.includes('INSERT INTO auth_sessions'))return [{id:'00000000-0000-4000-8000-000000000002'}];
     return [];
   }};
   const transaction=mock.method(IdentityDataSource,'transaction',async(callback:any)=>callback(manager));

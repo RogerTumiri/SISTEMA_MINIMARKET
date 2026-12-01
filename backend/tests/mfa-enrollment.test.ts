@@ -29,6 +29,7 @@ for(const role of ['VENDEDOR','ADMINISTRADOR','AUDITOR_GENERAL']) {
       if(sql.startsWith('UPDATE auth_challenges SET consumido')) for(const c of challenges.values())c.consumido=true;
       if(sql.startsWith('UPDATE auth_sessions SET revocada'))revoked=true;
       if(sql.includes('INSERT INTO mfa_recovery_codes'))recoveryCount++;
+      if(sql.includes('FROM sucursales'))return [{id:args[0],nombre:'Jumbo'}];
       if(sql.includes('INSERT INTO auth_sessions')) {sessions++;return [{id:'00000000-0000-4000-8000-000000000002'}];}
       return [];
     }};

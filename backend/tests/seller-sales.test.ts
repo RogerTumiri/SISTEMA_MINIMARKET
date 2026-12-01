@@ -5,6 +5,13 @@ import request from 'supertest';
 import * as identity from '../src/shared/middleware/authenticate.middleware';
 import {VentasService} from '../src/modules/ventas/ventas.service';
 
+test('normal cancellation cannot turn synthetic sales into physical stock',async()=>{
+  const svc=new VentasService();
+  const get=mock.method(svc,'obtener',async()=>({es_simulada:true,estado:'COMPLETADA'} as any));
+  try { await assert.rejects(()=>svc.anular('demo','test','admin'),(error:any)=>error.code==='VENTA_SIMULADA'); }
+  finally {get.mock.restore();}
+});
+
 test('seller can list only own sales even when another seller is requested',async()=>{
   const auth=mock.method(identity,'authenticate',(req:any,_res:any,next:any)=>{
     req.user={id:'seller-one',rol:'VENDEDOR'};next();

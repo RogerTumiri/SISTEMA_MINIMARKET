@@ -1,10 +1,14 @@
 import {DataSource} from 'typeorm';
 import {eventHash,validSignature} from './chain';
 let reader:DataSource|undefined;
+let initializing:Promise<DataSource>|undefined;
 export async function auditReader(){
  if(!process.env.AUDIT_READER_DATABASE_URL)throw new Error('AUDIT_READER_DATABASE_URL no configurada');
  if(!reader)reader=new DataSource({type:'postgres',url:process.env.AUDIT_READER_DATABASE_URL,logging:false});
- if(!reader.isInitialized)await reader.initialize();
+ if(!reader.isInitialized){
+  initializing ??= reader.initialize().finally(()=>{initializing=undefined;});
+  await initializing;
+ }
  return reader;
 }
 export async function verifyChain(db:DataSource){

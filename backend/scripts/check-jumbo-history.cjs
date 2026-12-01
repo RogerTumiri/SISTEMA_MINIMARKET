@@ -1,0 +1,52 @@
+require('ts-node/register');require('tsconfig-paths/register');
+require('dotenv').config({quiet:true});
+const fs=require('fs'),path=require('path'),assert=require('node:assert/strict'),{Client}=require('pg');
+const {DatabaseConnection}=require('../src/database/data-source');
+const {databaseScope}=require('../src/database/request-scope');
+const {loadSalesReport,loadSalesDetail}=require('../src/modules/reportes/sales-report');
+const {historicalLines}=require('../src/modules/reportes/jumbo-history');
+const {ProductosService}=require('../src/modules/productos/productos.service');
+const {salesReportExcel}=require('../src/modules/reportes/report-exports');
+(async()=>{
+ const admin=new Client({connectionString:process.env.DATABASE_ADMIN_URL});await admin.connect();
+ const batch=(await admin.query('SELECT id,empresa_id,sucursal_id,usuario_id,reporte FROM importaciones_historicas ORDER BY importado_en DESC LIMIT 1')).rows[0];
+ await admin.end();await DatabaseConnection.initialize();
+ const evidence={};
+ try {await DatabaseConnection.transaction(async manager=>{
+ for(const k of ['empresa_id','sucursal_id','usuario_id'])await manager.query('SELECT set_config($1,$2,true)',['app.'+k,batch[k]]);
+ await databaseScope.run(manager,async()=>{
+ const from='2025-01-01T00:00:00-04:00',to='2026-11-16T23:59:59-04:00';
+ const report=await loadSalesReport(from,to,'real');
+ const detail=await loadSalesDetail(from,to,'real');
+ assert.equal(report.resumen.lineas_historicas,15842);assert.equal(report.resumen.importe_historico,145662);
+ assert.equal(report.resumen.total_ventas,40);assert.equal(report.ganancias.ganancia_bruta,null);
+ assert.equal(report.conciliacion.importe_historico_sin_pago,145662);assert.equal(detail.recibos.length,40);
+ assert.equal(detail.historicas.length,24857);
+ assert.equal((await historicalLines({desde:from,hasta:to})).meta.total,15842);
+ assert.equal((await historicalLines({desde:from,hasta:to,estado:'PENDIENTE'})).meta.total,9014);
+ const catalog=await new ProductosService().listar({search:'COCA QUINA 3 LTS'});
+ const imported=catalog.data.find(p=>p.codigo_barras==='7771608001685');
+ assert.ok(imported);assert.equal(imported.stock_actual,null);
+ assert.equal(imported.stock_requiere_conteo,true);assert.equal(imported.precio_requiere_confirmacion,true);
+ evidence.catalogo_desconocidos_explicitos=true;
+ const posCatalog=await new ProductosService().catalogo({search:'COCA QUINA 3 LTS'});
+ const posImported=posCatalog.data.find(p=>p.codigo_barras==='7771608001685');
+ assert.ok(posImported);assert.equal(posImported.stock_actual,null);assert.equal(posImported.stock_requiere_conteo,true);
+ const allCatalog=await new ProductosService().catalogo({limit:200});
+ assert.equal(allCatalog.meta.total,(await new ProductosService().listar({})).meta.total);
+ const frequent=await new ProductosService().catalogo({filtro:'frecuentes',search:'COCA QUINA 3 LTS'});
+ assert.ok(frequent.data.some(p=>p.codigo_barras==='7771608001685'));
+ evidence.catalogo_pos={total:allCatalog.meta.total,importados_visibles:true,frecuentes_incluye_historial:true};
+ const demo=await loadSalesReport(from,to,'simulado');assert.equal(demo.resumen.total_ventas,0);
+ const [{n}]=await manager.query("SELECT count(*)::int n FROM ventas_analiticas WHERE origen='JUMBO'");assert.equal(n,15842);
+ const [{sales}]=await manager.query("SELECT count(DISTINCT venta_id)::int sales FROM ventas_analiticas WHERE origen='POS'");assert.equal(sales,40);
+ const book=salesReportExcel(report,detail);assert.equal(book.getWorksheet('Historial Jumbo').rowCount,24858);
+ const buf=await book.xlsx.writeBuffer();evidence.exportacion_excel_bytes=buf.length;
+ evidence.reportes={lineas_historicas:report.resumen.lineas_historicas,importe_historico:report.resumen.importe_historico,tickets_pos:report.resumen.total_ventas,importe_pos:report.resumen.cobrado_pos,total:report.resumen.monto_total,ganancia_total:report.ganancias.ganancia_bruta,costos_conocidos:report.ganancias.costo_conocido,conciliacion_pos:report.conciliacion};
+ });
+ await manager.query("SELECT set_config('app.sucursal_id','00000000-0000-4000-8000-000000000099',true)");
+ const [{n}]=await manager.query('SELECT count(*)::int n FROM ventas_historicas');assert.equal(n,0);evidence.rls_aislado=true;
+ });
+ fs.writeFileSync(path.resolve(__dirname,'../../tmp/jumbo/verificacion.json'),JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence,null,2));
+ }finally{await DatabaseConnection.destroy();}
+})().catch(e=>{console.error(e.code||e.message);process.exitCode=1});

@@ -1,10 +1,7 @@
 import 'reflect-metadata';
 import express, { Application } from 'express';
-import cors from 'cors';
-import helmet from 'helmet';
 import compression from 'compression';
 import morgan from 'morgan';
-import path from 'path';
 import { createServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 
@@ -22,6 +19,8 @@ import { setupSwagger } from '@config/swagger';
 
 // Routes
 import authRoutes from '@modules/auth/auth.routes';
+import installationRoutes from '@modules/negocio/installation.routes';
+import negocioRoutes from '@modules/negocio/negocio.routes';
 import usuariosRoutes from '@modules/usuarios/usuarios.routes';
 import productosRoutes from '@modules/productos/productos.routes';
 import categoriasRoutes from '@modules/categorias/categorias.routes';
@@ -33,9 +32,12 @@ import inventarioRoutes from '@modules/inventario/inventario.routes';
 import reportesRoutes from '@modules/reportes/reportes.routes';
 import configuracionRoutes from '@modules/configuracion/configuracion.routes';
 import unidadesRoutes from '@modules/unidades/unidades.routes';
+import soporteRoutes from '@modules/soporte/soporte.routes';
 import { setupWebSocket } from '@shared/websocket/socket.server';
 import { encryptSecret } from '@shared/security/totp';
 import { signHash } from '@modules/auditoria/chain';
+import { missingSmtpVars } from '@config/mailer';
+import { applyHttpSecurity, isAllowedOrigin, maskIp } from '@config/http-security';
 
 const PORT = process.env.PORT || 3001;
 
@@ -69,51 +71,40 @@ async function bootstrap(): Promise<void> {
     logger.warn('Redis no disponible. La expiración y revocación de sesiones siguen activas en PostgreSQL.');
   }
 
+  // ─── Correo de recuperación (no bloquea el arranque) ─────
+  const missingSmtp = missingSmtpVars();
+  if (missingSmtp.length) {
+    logger.warn(`Recuperación de contraseña sin correo: faltan ${missingSmtp.join(', ')} en backend/.env. ` +
+      'El resto del sistema funciona; configure SMTP y verifique con "npm run smtp:test -- correo@destino".');
+  }
+
   // ─── App Express ─────────────────────────────────────────
   const app: Application = express();
   const httpServer = createServer(app);
 
-  // Seguridad
-  app.use(helmet({
-    crossOriginResourcePolicy: { policy: 'cross-origin' },
-  }));
-
-  // CORS
-  const allowedOrigins = (process.env.FRONTEND_URL || 'http://localhost').split(',').map(s => s.trim());
-  app.use(cors({
-    origin: (origin, callback) => {
-      // Allow requests with no origin (curl, mobile apps, Postman)
-      if (!origin) return callback(null, true);
-      // In development, allow all localhost origins (Flutter web uses random ports)
-      if (process.env.NODE_ENV === 'development' && /^https?:\/\/localhost(:\d+)?$/.test(origin)) {
-        return callback(null, true);
-      }
-      if (allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-      callback(new Error(`CORS bloqueado para origen: ${origin}`));
-    },
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-ID'],
-  }));
+  // Seguridad: Helmet (sin HSTS), CORS por FRONTEND_URL, límite de body y uploads.
+  applyHttpSecurity(app);
 
   app.use(compression() as any);
-  app.use(express.json({ limit: '10mb' }));
-  app.use(express.urlencoded({ extended: true }));
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     const requestId = randomUUID();
     res.setHeader('X-Request-ID', requestId);
-    res.setHeader('Cache-Control', 'no-store');
+    if (!req.path.startsWith('/uploads/')) {
+      res.setHeader('Cache-Control', 'no-store');
+    }
     requestContext.run({ requestId }, next);
   });
-  app.use(morgan('combined', {
+  // Formato "combined" con la IP parcialmente oculta y sin cadena de consulta
+  // (los filtros de búsqueda pueden contener datos del negocio).
+  morgan.token('ip-oculta', (req: any) => maskIp(req.ip));
+  morgan.token('ruta', (req: any) => String(req.originalUrl || req.url).split('?')[0]);
+  app.use(morgan(':ip-oculta - - [:date[clf]] ":method :ruta HTTP/:http-version" :status :res[content-length] ":referrer" ":user-agent"', {
     stream: { write: (message) => logger.http(message.trim()) },
   }));
 
   // ─── WebSocket ────────────────────────────────────────────
   const io = new SocketIOServer(httpServer, {
-    cors: { origin: allowedOrigins, credentials: true },
+    cors: { origin: (origin, cb) => cb(null, isAllowedOrigin(origin)), credentials: true },
   });
   setupWebSocket(io);
   app.set('io', io);
@@ -128,15 +119,15 @@ async function bootstrap(): Promise<void> {
     });
   });
 
-  // ─── Static files (uploads) ────────────────────────────────
-  app.use('/uploads/img', express.static(path.join(__dirname, '../uploads/img'),{maxAge:'1y',immutable:true}));
-  app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
-
   // ─── Rutas API ────────────────────────────────────────────
   app.use('/api/v1/auth', authRoutes);
+  app.use('/api/v1/instalacion', installationRoutes);
   app.use('/api/v1/auditoria', auditoriaRoutes);
-  app.use('/api/v1', authenticate, businessContext);
+  // La IA puede tardar mientras calcula: su ruta no retiene la transacción de la
+  // petición y audita en una transacción breve (ver ia.routes.ts).
   app.use('/api/v1/ia', iaRoutes);
+  app.use('/api/v1', authenticate, businessContext);
+  app.use('/api/v1/negocio', negocioRoutes);
   app.use('/api/v1/usuarios', usuariosRoutes);
   app.use('/api/v1/productos', productosRoutes);
   app.use('/api/v1/categorias', categoriasRoutes);
@@ -148,17 +139,18 @@ async function bootstrap(): Promise<void> {
   app.use('/api/v1/reportes', reportesRoutes);
   app.use('/api/v1/configuracion', configuracionRoutes);
   app.use('/api/v1/unidades-medida', unidadesRoutes);
+  app.use('/api/v1/soporte', soporteRoutes);
 
-  // ─── Swagger ──────────────────────────────────────────────
-  setupSwagger(app);
+  // ─── Swagger (solo fuera de producción: no publicar el mapa de la API) ──
+  if (process.env.NODE_ENV !== 'production') setupSwagger(app);
 
   // ─── Error Handler ────────────────────────────────────────
   app.use(errorHandler);
 
   // ─── Iniciar servidor ─────────────────────────────────────
   httpServer.listen(Number(PORT), process.env.HOST || '0.0.0.0', () => {
-    logger.info(`🚀 API MiniMarket corriendo en http://localhost:${PORT}`);
-    logger.info(`📚 Swagger disponible en http://localhost:${PORT}/api/docs`);
+    logger.info(`🚀 API PredictStock corriendo en http://localhost:${PORT}`);
+    if (process.env.NODE_ENV !== 'production') logger.info(`📚 Swagger disponible en http://localhost:${PORT}/api/docs`);
   });
 
   // Graceful shutdown

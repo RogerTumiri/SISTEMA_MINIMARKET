@@ -69,12 +69,9 @@ export class CajasService {
   }
 
   async historial(page = 1, limit = 25) {
-    const [data, total] = await this.cajaRepo.findAndCount({
-      relations: ['usuario'],
-      order: { created_at: 'DESC' },
-      skip: (page - 1) * limit,
-      take: limit,
-    });
+    const [data,total]=await this.cajaRepo.createQueryBuilder('c').leftJoinAndSelect('c.usuario','u')
+      .where('NOT EXISTS(SELECT 1 FROM ventas v WHERE v.caja_id=c.id AND v.es_simulada) OR EXISTS(SELECT 1 FROM ventas v WHERE v.caja_id=c.id AND NOT v.es_simulada)')
+      .orderBy('c.created_at','DESC').skip((page-1)*limit).take(limit).getManyAndCount();
     return { data, meta: { total, page, limit } };
   }
 }

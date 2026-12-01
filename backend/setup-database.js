@@ -1,30 +1,33 @@
-require('dotenv').config();
-require('ts-node/register');
-const {hashPassword}=require('./src/shared/security/password');
+// New deployments start empty; existing organizations and credentials are preserved.
+require('dotenv').config({quiet:true});
 const {Client}=require('pg');
-const fs=require('fs');
-const path=require('path');
+const fs=require('fs'),path=require('path');
+const {randomBytes}=require('crypto');
 const {spawnSync}=require('child_process');
-async function setup(){
+const {EMPTY_MARKER,installationSql}=require('./scripts/installation-schema.cjs');
+async function setup({codeFile=path.join(__dirname,'../.runtime/setup-code.txt')}={}){
  const url=process.env.DATABASE_ADMIN_URL;
- if(!url)throw new Error('Configure DATABASE_ADMIN_URL con la conexión de migración. No use la cuenta de ejecución.');
- const c=new Client({connectionString:url});await c.connect();
+ if(!url)throw Error('Configure DATABASE_ADMIN_URL con la conexión de migración.');
+ const db=new Client({connectionString:url});await db.connect();
  try{
-  const {rows}=await c.query("SELECT to_regclass('public.roles') AS table_name");
-  if(!rows[0].table_name){
-   await c.query('BEGIN');
-   try{await c.query(fs.readFileSync(path.join(__dirname,'src/database/migrations/001_initial_schema.sql'),'utf8'));await c.query('COMMIT');}
-   catch(e){await c.query('ROLLBACK');throw e;}
+  if(!(await db.query("SELECT to_regclass('public.roles') AS name")).rows[0].name){
+   await db.query('BEGIN');
+   try{
+    await db.query(installationSql('001_initial_schema.sql',fs.readFileSync(path.join(__dirname,'src/database/migrations/001_initial_schema.sql'),'utf8'),true));
+    await db.query('CREATE TABLE schema_migrations(nombre text PRIMARY KEY,aplicada_en timestamptz NOT NULL DEFAULT now())');
+    await db.query('INSERT INTO schema_migrations(nombre) VALUES($1)',[EMPTY_MARKER]);
+    await db.query('COMMIT');
+   }catch(e){await db.query('ROLLBACK');throw e;}
   }
-  const result=spawnSync(process.execPath,[path.join(__dirname,'scripts/migrate.js')],{stdio:'inherit',env:process.env});
-  if(result.status!==0)throw new Error('No se pudieron aplicar las migraciones');
-  const existing=await c.query("SELECT u.id FROM usuarios u JOIN roles r ON r.id=u.rol_id WHERE r.nombre='ADMINISTRADOR' LIMIT 1");
-  if(existing.rowCount){console.log('Administrador existente conservado; no se cambia su contraseña ni bloqueo.');return;}
-  const password=process.env.ADMIN_INITIAL_PASSWORD,email=process.env.ADMIN_INITIAL_EMAIL;
-  if(!password||password.length<12||!email)throw new Error('Configure ADMIN_INITIAL_PASSWORD (12+ caracteres) y ADMIN_INITIAL_EMAIL para el primer administrador.');
-  await c.query("INSERT INTO usuarios(rol_id,nombre_completo,email,username,password_hash,empresa_id,sucursal_id) SELECT id,'Administrador del Sistema',$1,$2,$3,'00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002' FROM roles WHERE nombre='ADMINISTRADOR'",
-   [email,process.env.ADMIN_INITIAL_USERNAME||'admin',await hashPassword(password)]);
-  console.log('Administrador creado. Vincule su autenticador al ingresar.');
- }finally{await c.end();}
+  const result=spawnSync(process.execPath,[path.join(__dirname,'scripts/migrate.js')],{stdio:'inherit',env:process.env,windowsHide:true});
+  if(result.status!==0)throw Error('No se completaron las migraciones');
+  const pending=(await db.query('SELECT installation_is_pending() AS pendiente')).rows[0].pendiente;
+  if(!pending){console.log('Negocio existente conservado. Administra sus datos desde Configuración.');return;}
+  const file=codeFile;fs.mkdirSync(path.dirname(file),{recursive:true});
+  if(!fs.existsSync(file))fs.writeFileSync(file,randomBytes(32).toString('hex'),{flag:'wx',mode:0o600});
+  console.log('Instalación vacía preparada. Abre PredictStock para registrar tu negocio.');
+  console.log('El código de instalación está en: '+file);
+ }finally{await db.end();}
 }
-setup().catch(e=>{console.error(e.code||e.message);process.exitCode=1;});
+module.exports={setup};
+if(require.main===module)setup().catch(e=>{console.error(e.code||e.message);process.exitCode=1;});

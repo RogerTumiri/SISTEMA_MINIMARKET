@@ -22,6 +22,9 @@ export class Usuario {
   @Column({ length: 150, unique: true })
   email!: string;
 
+  @Column({ type: 'timestamptz', nullable: true })
+  email_verificado_en?: Date;
+
   @Column({ length: 50, unique: true })
   username!: string;
 

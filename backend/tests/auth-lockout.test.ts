@@ -14,8 +14,9 @@ test('locked account explains the wait only after password validation and keeps 
     mfa_enabled:true, session_version:1,
   };
   const queries:string[] = [];
-  const manager = {query:async (sql:string) => {
+  const manager = {query:async (sql:string,args:any[]=[]) => {
     queries.push(sql);
+    if(sql.includes('FROM sucursales'))return [{id:args[0],nombre:'Jumbo'}];
     if (sql.startsWith('SELECT u.*')) return [{...user}];
     return [];
   }};

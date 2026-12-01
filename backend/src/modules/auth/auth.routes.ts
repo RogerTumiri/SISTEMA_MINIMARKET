@@ -21,6 +21,16 @@ const loginLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// Recovery limits per IP (in memory: one API process per store). The limit of
+// 3 codes per hour per account is enforced in PostgreSQL by AuthService.
+const recoveryLimit = (windowMs: number, max: number) => rateLimit({
+  windowMs, max, standardHeaders: true, legacyHeaders: false,
+  message: { success: false, error: { code: 'DEMASIADAS_PETICIONES',
+    message: 'Demasiados intentos de recuperación desde este equipo. Espera unos minutos e inténtalo de nuevo.' } },
+});
+export const recoveryRequestLimiter = recoveryLimit(60 * 60 * 1000, 10);
+export const recoveryCodeLimiter = recoveryLimit(15 * 60 * 1000, 20);
+
 /**
  * @swagger
  * /auth/login:
@@ -29,11 +39,13 @@ const loginLimiter = rateLimit({
  *     tags: [Auth]
  */
 router.post('/login',           loginLimiter,   ctrl.login);
+router.get('/sucursales', authenticate, ctrl.branches);
+router.post('/sucursal', authenticate, ctrl.switchBranch);
 router.post('/mfa/verify',      loginLimiter,   ctrl.verifyMfa);
 router.post('/logout',          authenticate,   ctrl.logout);
 router.post('/refresh',         loginLimiter,   ctrl.refresh);
-router.post('/forgot-password', loginLimiter,   ctrl.forgotPassword);
-router.post('/reset-password',  loginLimiter,   ctrl.resetPassword);
+router.post('/forgot-password', recoveryRequestLimiter, ctrl.forgotPassword);
+router.post('/reset-password',  recoveryCodeLimiter,    ctrl.resetPassword);
 router.get('/me',               authenticate,   ctrl.me);
 router.patch('/change-password', authenticate,  ctrl.changePassword);
 

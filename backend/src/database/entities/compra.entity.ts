@@ -43,6 +43,12 @@ export class Compra {
   @Column({ length: 20, default: 'CONFIRMADA', enum: ['BORRADOR', 'CONFIRMADA', 'ANULADA'] })
   estado!: string;
 
+  @Column({ name: 'anulada_por', type: 'uuid', nullable: true })
+  anulada_por?: string | null;
+
+  @Column({ name: 'anulada_en', type: 'timestamptz', nullable: true })
+  anulada_en?: Date | null;
+
   @Column({ name: 'motivo_anulacion', type: 'text', nullable: true })
   motivo_anulacion?: string;
 

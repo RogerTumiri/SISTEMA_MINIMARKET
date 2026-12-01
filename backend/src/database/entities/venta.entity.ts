@@ -60,6 +60,12 @@ export class Venta {
   @Column({ type: 'text', nullable: true })
   observaciones?: string;
 
+  @Column({ default: false })
+  es_simulada!: boolean;
+
+  @Column({ name: 'clave_idempotencia', type: 'uuid', nullable: true })
+  clave_idempotencia?: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   created_at!: Date;
 

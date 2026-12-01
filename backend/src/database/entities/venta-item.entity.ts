@@ -45,6 +45,24 @@ export class VentaItem {
   @Column({ name: 'descuento_item', type: 'numeric', precision: 12, scale: 2, default: 0 })
   descuento_item!: number;
 
+  @Column({ name: 'presentacion_id', type: 'uuid', nullable: true })
+  presentacion_id?: string | null;
+
+  @Column({ name: 'presentacion_nombre', type: 'varchar', length: 60, nullable: true })
+  presentacion_nombre?: string | null;
+
+  @Column({ name: 'presentacion_cantidad', type: 'numeric', precision: 12, scale: 3, nullable: true })
+  presentacion_cantidad?: number | string | null;
+
+  @Column({ name: 'unidades_por_presentacion', type: 'numeric', precision: 12, scale: 3, nullable: true })
+  unidades_por_presentacion?: number | string | null;
+
+  @Column({ name: 'precio_presentacion', type: 'numeric', precision: 12, scale: 2, nullable: true })
+  precio_presentacion?: number | string | null;
+
+  @Column({ name: 'costo_unitario', type: 'numeric', precision: 14, scale: 4, nullable: true })
+  costo_unitario?: number | string | null;
+
   @Column({ type: 'numeric', precision: 12, scale: 2 })
   subtotal!: number;
 

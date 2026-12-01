@@ -23,7 +23,7 @@ Object.assign(config, dotenv.parse(fs.readFileSync(envFile, 'utf8')));
 const url = (user, password, port, database) =>
   `postgresql://${user}:${encodeURIComponent(password)}@127.0.0.1:${port}/${database}`;
 Object.assign(config, {
-  NODE_ENV: 'development', PORT: '3001', HOST: '127.0.0.1',
+  NODE_ENV: 'production', SINGLE_STORE: 'true', PORT: '3001', HOST: '127.0.0.1',
   DB_HOST: '127.0.0.1', DB_PORT: '5432', DB_NAME: 'minimarket_db',
   DB_USER: 'minimarket_app', DB_PASSWORD: config.DB_RUNTIME_PASSWORD,
   DATABASE_ADMIN_URL: url('minimarket_owner', config.DB_ADMIN_PASSWORD, 5432, 'minimarket_db'),
@@ -35,14 +35,11 @@ Object.assign(config, {
   REDIS_URL: `redis://:${encodeURIComponent(config.REDIS_PASSWORD)}@127.0.0.1:6379`,
   FRONTEND_URL: 'http://localhost:8080,http://127.0.0.1:8080',
   IA_SERVICE_URL: 'http://127.0.0.1:8001',
-  ADMIN_INITIAL_USERNAME: config.ADMIN_INITIAL_USERNAME || 'admin',
-  ADMIN_INITIAL_EMAIL: config.ADMIN_INITIAL_EMAIL || 'admin@minimarket.local',
-  ADMIN_INITIAL_PASSWORD: config.ADMIN_INITIAL_PASSWORD || `MiniMarket!${randomBytes(9).toString('base64url')}7`,
   AUDITOR_USERNAME: config.AUDITOR_USERNAME || 'auditor',
   AUDITOR_EMAIL: config.AUDITOR_EMAIL || 'auditor@minimarket.local',
   AUDITOR_PASSWORD: config.AUDITOR_PASSWORD || `Auditor!${randomBytes(9).toString('base64url')}7`,
-  AUDITOR_EMPRESA_ID: '00000000-0000-4000-8000-000000000001',
-  AUDITOR_SUCURSAL_ID: '00000000-0000-4000-8000-000000000002',
+  AUDITOR_EMPRESA_ID: config.AUDITOR_EMPRESA_ID || '',
+  AUDITOR_SUCURSAL_ID: config.AUDITOR_SUCURSAL_ID || '',
 });
 if (!config.JWT_SECRET || config.JWT_SECRET.length < 32) config.JWT_SECRET = randomBytes(32).toString('hex');
 const serialize = values => Object.entries(values).map(([k, v]) => `${k}="${v}"`).join('\n') + '\n';
@@ -54,4 +51,4 @@ fs.writeFileSync(iaEnv, serialize({
   IA_SERVICE_KEY: config.IA_SERVICE_KEY,
 }));
 fs.writeFileSync(marker, new Date().toISOString());
-console.log('Conexiones locales y credenciales iniciales guardadas en backend/.env. Configuración anterior respaldada en .runtime.');
+console.log('Conexiones locales preparadas. El administrador se crea en el asistente web después de db:setup. Configuración anterior respaldada en .runtime.');
