@@ -14,6 +14,7 @@ import '../../features/products/presentation/screens/product_form_screen.dart';
 import '../../features/inventory/presentation/screens/inventory_screen.dart';
 import '../../features/sales/presentation/screens/sales_screen.dart';
 import '../../features/users/presentation/screens/users_screen.dart';
+import '../../features/help/presentation/screens/help_center_screen.dart';
 // ReportsScreen merged into SalesScreen — import removed
 import '../../features/ai/presentation/screens/ai_screen.dart';
 import '../../features/settings/presentation/screens/settings_screen.dart';
@@ -21,10 +22,9 @@ import '../layout/main_layout.dart';
 import '../navigation/app_modules.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
-  final refresh = ValueNotifier<int>(0);
-  ref.listen(authProvider, (_, next) => refresh.value++);
+  // Dispose all module navigators and unsaved forms when the session changes.
+  ref.watch(sessionScopeProvider);
   final router = GoRouter(
-    refreshListenable: refresh,
     initialLocation: '/login',
     redirect: (context, state) {
       final authState = ref.read(authProvider);
@@ -58,9 +58,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
           path: '/reset-password',
           builder: (_, state) => PasswordRecoveryScreen(
-              reset: true,
-              token: state.uri.queryParameters['token'],
-              userId: state.uri.queryParameters['id'])),
+              reset: true, email: state.uri.queryParameters['email'])),
       GoRoute(path: '/auditoria', builder: (_, __) => const AuditScreen()),
       GoRoute(
         path: '/login',
@@ -98,6 +96,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                         '/purchases' => const PurchasesScreen(),
                         '/ai' => const AiScreen(),
                         '/users' => const UsersScreen(),
+                        '/ayuda' => const HelpCenterScreen(),
                         _ => const SettingsScreen(),
                       }),
                   routes: module.route == '/products'
@@ -136,7 +135,6 @@ final routerProvider = Provider<GoRouter>((ref) {
   );
   ref.onDispose(() {
     router.dispose();
-    refresh.dispose();
   });
   return router;
 });

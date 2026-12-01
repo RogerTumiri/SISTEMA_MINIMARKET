@@ -16,11 +16,17 @@ class AppPalette extends ThemeExtension<AppPalette> {
       ? this
       : AppPalette._(progress + (other.progress - progress) * t);
 
-  Color get background => _color(0xFFF5F7FB, 0xFF0F172A);
+  Color get background => _color(0xFFEDF1F7, 0xFF0F172A);
   Color get surface => _color(0xFFFFFFFF, 0xFF1A263B);
   Color get card => surface;
   Color get textPrimary => _color(0xFF1A1F36, 0xFFEDF2FA);
   Color get textSecondary => _color(0xFF5A6478, 0xFFBDCADC);
+
+  /// Relleno de campos y bloques hundidos dentro de tarjetas.
+  Color get inset => _color(0xFFF1F4FA, 0xFF16223A);
+
+  /// Sombra suave de tarjetas (azulada en claro, negra en oscuro).
+  Color get shadow => _color(0x388FA3C8, 0x66000000);
   Color get textHint => _color(0xFF68758A, 0xFFA7B7CF);
   Color get border => _color(0xFFE2E8F0, 0xFF3A4961);
   Color get primary50 => _color(0xFFEBF0FE, 0xFF233858);

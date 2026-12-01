@@ -26,6 +26,50 @@ String token(int seconds) => 'header.${base64Url.encode(utf8.encode(jsonEncode({
         })))}.signature';
 
 void main() {
+  for (final rejected in [false,true]) {
+    test('late refresh cannot overwrite or expire a new branch session (rejected=$rejected)', () async {
+      final storage=SessionStorage(persistent:false);
+      await storage.write(key:'access_token',value:'old-access');
+      await storage.write(key:'refresh_token',value:'old-refresh');
+      final started=Completer<void>(), release=Completer<void>();
+      final dio=Dio(BaseOptions(baseUrl:'http://test.invalid/api/v1'));
+      final refresh=Dio(BaseOptions(baseUrl:dio.options.baseUrl));
+      refresh.httpClientAdapter=_Adapter((r) async {
+        started.complete();await release.future;
+        return rejected ? jsonBody({},401) : jsonBody({'data':{'accessToken':'late-access','refreshToken':'late-refresh'}});
+      });
+      final interceptor=SessionInterceptor(dio:dio,refreshClient:refresh,storage:storage,
+        onExpired:()=>fail('An old request expired the new session'),proactive:false);
+      final pending=interceptor.refresh();
+      await started.future;
+      await storage.write(key:'access_token',value:'new-branch-access');
+      await storage.write(key:'refresh_token',value:'new-branch-refresh');
+      release.complete();
+      if(rejected){await expectLater(pending,throwsA(isA<DioException>()));}
+      else{expect(await pending,isNull);}
+      expect(await storage.read(key:'access_token'),'new-branch-access');
+      expect(await storage.read(key:'refresh_token'),'new-branch-refresh');
+      interceptor.dispose();dio.close();
+    });
+  }
+  test('installation status stays public with an expired session and unavailable refresh', () async {
+    final storage=SessionStorage(persistent:false);
+    await storage.write(key:'access_token',value:token(-30));
+    await storage.write(key:'refresh_token',value:'old-refresh');
+    final dio=Dio(BaseOptions(baseUrl:'http://test.invalid/api/v1'));
+    final refresh=Dio(BaseOptions(baseUrl:dio.options.baseUrl));
+    var refreshes=0;
+    refresh.httpClientAdapter=_Adapter((r){refreshes++;return jsonBody({},500);});
+    dio.httpClientAdapter=_Adapter((r){
+      expect(r.headers.containsKey('Authorization'),false);
+      return jsonBody({'data':{'pendiente':false}});
+    });
+    final interceptor=SessionInterceptor(dio:dio,refreshClient:refresh,storage:storage,onExpired:()=>fail('Public request expired session'),proactive:false);
+    dio.interceptors.add(interceptor);
+    expect((await dio.get('/instalacion')).statusCode,200);
+    expect(refreshes,0);
+    interceptor.dispose();dio.close();
+  });
   test(
       'three concurrent 401s renew once and all requests retry, including auth/me',
       () async {

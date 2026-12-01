@@ -1,10 +1,11 @@
-import '../../../../core/widgets/compact_date_picker.dart';
+import 'jumbo_history_dialog.dart';
+import '../../../../core/widgets/period_picker.dart';
+import '../../../../core/widgets/product_ranking_chart.dart';
 import '../../../reports/presentation/widgets/sales_report_panel.dart';
-import 'dart:typed_data';
+import '../../../../core/printing/receipt_printer.dart';
+import 'package:dio/dio.dart' show Response;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:dio/dio.dart';
-import 'package:printing/printing.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/network/business_revision.dart';
 import '../../../../core/constants/api_constants.dart';
@@ -72,7 +73,13 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
   // Reportes
   Map<String, dynamic> _ventasData = {};
   Map<String, dynamic> _ganancias = {};
+  // Mismo reporte del período de comparación (p. ej. el mismo tramo del mes anterior).
+  Map<String, dynamic>? _previousData;
   bool _loadingReportes = false;
+
+  // Ventas y reportes muestran solo ventas reales: las ventas de demostración
+  // que existan en la base quedan fuera de todos los indicadores.
+  static const String _origen = 'real';
 
   // Filtros compartidos
   _Periodo _periodo = _Periodo.mes;
@@ -81,7 +88,8 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 1, vsync: this);
+    _tabs = TabController(
+        length: widget.reportsOnly ? 1 : (_isAdmin ? 2 : 1), vsync: this);
     _tabs.addListener(() {
       if (!_tabs.indexIsChanging) setState(() {});
     });
@@ -91,6 +99,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
       _loadReportes();
     } else {
       _loadHistorial();
+      if (_isAdmin) _loadReportes();
     }
   }
 
@@ -110,11 +119,12 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
       _loadReportes();
     } else {
       _loadHistorial();
+      if (_isAdmin) _loadReportes();
     }
   }
 
   Future<void> _pickDateRange() async {
-    final picked = await showCompactDateRangePicker(context, _rango);
+    final picked = await showPeriodPicker(context, _rango);
     if (picked != null) {
       setState(() {
         _periodo = _Periodo.personalizado;
@@ -124,6 +134,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
         _loadReportes();
       } else {
         _loadHistorial();
+        if (_isAdmin) _loadReportes();
       }
     }
   }
@@ -131,7 +142,10 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
   // ── Cargar historial ───────────────────────────────────────────────────────
   Future<void> _loadHistorial() async {
     final request = ++_historyRequest;
-    setState(() { _loadingVentas = true; _historyError = null; });
+    setState(() {
+      _loadingVentas = true;
+      _historyError = null;
+    });
     try {
       final resp = await ref.read(dioProvider).get(
         ApiConstants.ventas,
@@ -140,6 +154,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
           'limit': 50,
           'desde': startOfDayUtc(_rango.start),
           'hasta': endOfDayUtc(_rango.end),
+          'origen': _origen,
         },
       );
       if (!mounted || request != _historyRequest) return;
@@ -150,7 +165,10 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
       });
     } catch (_) {
       if (!mounted || request != _historyRequest) return;
-      setState(() { _loadingVentas = false; _historyError = 'No se pudo cargar el historial. Intenta nuevamente.'; });
+      setState(() {
+        _loadingVentas = false;
+        _historyError = 'No se pudo cargar el historial. Intenta nuevamente.';
+      });
     }
   }
 
@@ -162,12 +180,29 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
     final dio = ref.read(dioProvider);
     final desde = startOfDayUtc(_rango.start);
     final hasta = endOfDayUtc(_rango.end);
+    final previous = _previousRange();
     try {
-      final response = await dio.get('${ApiConstants.reportes}/ventas',
-          queryParameters: {'desde': desde, 'hasta': hasta});
+      final responses = await Future.wait([
+        dio.get('${ApiConstants.reportes}/ventas', queryParameters: {
+          'desde': desde,
+          'hasta': hasta,
+          'origen': _origen
+        }),
+        // La comparación es opcional: si falla, el reporte se muestra igual.
+        dio
+            .get('${ApiConstants.reportes}/ventas', queryParameters: {
+              'desde': startOfDayUtc(previous.start),
+              'hasta': endOfDayUtc(previous.end),
+              'origen': _origen
+            })
+            .then<Response?>((r) => r)
+            .catchError((_) => null),
+      ]);
+      final response = responses[0]!;
       if (!mounted || request != _reportRequest) return;
       setState(() {
         _ventasData = (response.data['data'] as Map<String, dynamic>?) ?? {};
+        _previousData = responses[1]?.data['data'] as Map<String, dynamic>?;
         _ganancias = (_ventasData['ganancias'] as Map<String, dynamic>?) ?? {};
         _loadingReportes = false;
       });
@@ -184,22 +219,66 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
       _loadReportes();
     } else {
       _loadHistorial();
+      if (_isAdmin) _loadReportes();
     }
   }
+
+  /// Período con el que se comparan los indicadores.
+  DateTimeRange _previousRange() {
+    final s = _rango.start, e = _rango.end;
+    final days = DateTime(e.year, e.month, e.day)
+        .difference(DateTime(s.year, s.month, s.day))
+        .inDays;
+    DateTime clampDay(int y, int m, int d) =>
+        DateTime(y, m, d.clamp(1, DateTime(y, m + 1, 0).day));
+    final kind = _periodo == _Periodo.personalizado
+        ? periodKindOf(_rango, DateTime.now())
+        : null;
+    if (_periodo == _Periodo.mes || kind == PeriodKind.mes) {
+      return DateTimeRange(
+          start: DateTime(s.year, s.month - 1, 1),
+          end: clampDay(s.year, s.month - 1, e.day));
+    }
+    if (_periodo == _Periodo.anio || kind == PeriodKind.anio) {
+      return DateTimeRange(
+          start: DateTime(s.year - 1, 1, 1),
+          end: clampDay(s.year - 1, e.month, e.day));
+    }
+    final shift = _periodo == _Periodo.semana ? 7 : days + 1;
+    return DateTimeRange(
+        start: DateTime(s.year, s.month, s.day - shift),
+        end: DateTime(e.year, e.month, e.day - shift));
+  }
+
+  String get _comparisonLabel => switch (_periodo) {
+        _Periodo.dia => 'vs. ayer',
+        _Periodo.semana => 'vs. semana anterior',
+        _Periodo.mes => 'vs. mismo tramo del mes anterior',
+        _Periodo.anio => 'vs. mismo tramo del año anterior',
+        _Periodo.personalizado => switch (
+              periodKindOf(_rango, DateTime.now())) {
+            PeriodKind.mes => 'vs. mes anterior',
+            PeriodKind.anio => 'vs. año anterior',
+            PeriodKind.dia => 'vs. día anterior',
+            PeriodKind.rango => 'vs. período anterior',
+          },
+      };
 
   // ── Helpers ────────────────────────────────────────────────────────────────
   String _fmtDate(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
-  String _rangoLabel() => '${_fmtDate(_rango.start)} — ${_fmtDate(_rango.end)}';
+  String _rangoLabel() => _periodo == _Periodo.personalizado
+      ? periodLabel(_rango)
+      : '${_fmtDate(_rango.start)} — ${_fmtDate(_rango.end)}';
 
   // ─────────────────────────────────────────────────────────────────────────
   // BUILD
   // ─────────────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
+    final phone = MediaQuery.sizeOf(context).width < 600;
     return Scaffold(
       backgroundColor: context.colors.background,
-      appBar: _buildAppBar(),
       body: Column(children: [
         // ── Banda de tabs prominente ──────────────────────────────────────
 
@@ -211,12 +290,63 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
           onCustom: _pickDateRange,
           onReload: _reloadAll,
         ),
+        if (!widget.reportsOnly && _isAdmin)
+          TabBar(
+            controller: _tabs,
+            // En celular, pestañas de una línea (ícono al lado del texto).
+            tabs: phone
+                ? const [
+                    Tab(
+                        height: 40,
+                        iconMargin: EdgeInsets.zero,
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(Icons.receipt_long_outlined, size: 17),
+                          SizedBox(width: 6),
+                          Flexible(
+                              child: Text('Historial',
+                                  overflow: TextOverflow.ellipsis)),
+                        ])),
+                    Tab(
+                        height: 40,
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(Icons.bar_chart_rounded, size: 17),
+                          SizedBox(width: 6),
+                          Flexible(
+                              child: Text('Gráficos',
+                                  overflow: TextOverflow.ellipsis)),
+                        ])),
+                  ]
+                : const [
+                    Tab(
+                        icon: Icon(Icons.receipt_long_outlined),
+                        text: 'Historial'),
+                    Tab(
+                        icon: Icon(Icons.bar_chart_rounded),
+                        text: 'Gráficos de ventas'),
+                  ],
+          ),
+        if (_isAdmin)
+          Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                  icon: const Icon(Icons.history),
+                  label: const Text('Historial anterior'),
+                  onPressed: () => showDialog(
+                      context: context,
+                      builder: (_) => JumboHistoryDialog(
+                          desde: _rango.start, hasta: _rango.end)))),
         // ── Contenido de la tab activa ────────────────────────────────────
         if (_historyError != null && !widget.reportsOnly)
-          Padding(padding: const EdgeInsets.all(12), child: Row(children: [
-            Expanded(child: Text(_historyError!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
-            TextButton(onPressed: _loadHistorial, child: const Text('Reintentar')),
-          ])),
+          Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(children: [
+                Expanded(
+                    child: Text(_historyError!,
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.error))),
+                TextButton(
+                    onPressed: _loadHistorial, child: const Text('Reintentar')),
+              ])),
         Expanded(
           child: TabBarView(
             controller: _tabs,
@@ -228,10 +358,13 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
                   total: _totalVentas,
                   onReload: _reloadAll,
                 ),
-              if (widget.reportsOnly && _isAdmin)
+              if (_isAdmin)
                 _ReportesTab(
                   ventasData: _ventasData,
+                  previousData: _previousData,
+                  comparisonLabel: _comparisonLabel,
                   ganancias: _ganancias,
+                  origen: _origen,
                   loading: _loadingReportes,
                   desde: _rango.start,
                   hasta: _rango.end,
@@ -242,59 +375,6 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
           ),
         ),
       ]),
-    );
-  }
-
-  AppBar _buildAppBar() {
-    return AppBar(
-      automaticallyImplyLeading: false,
-      backgroundColor: context.colors.surface,
-      elevation: 0,
-      shadowColor: Colors.transparent,
-      surfaceTintColor: Colors.transparent,
-      titleSpacing: 16,
-      title: Row(children: [
-        Container(
-          width: 34,
-          height: 34,
-          decoration: BoxDecoration(
-            color: AppColors.primary,
-            borderRadius: BorderRadius.circular(10),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.primary.withValues(alpha: 0.30),
-                blurRadius: 6,
-                offset: const Offset(0, 3),
-              ),
-            ],
-          ),
-          child: const Icon(Icons.receipt_long_rounded,
-              color: Colors.white, size: 20),
-        ),
-        const SizedBox(width: 12),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(widget.reportsOnly ? 'Reportes' : 'Ventas',
-                style: TextStyle(
-                  color: context.colors.textPrimary,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 17,
-                )),
-            Text(widget.reportsOnly ? 'Análisis del negocio' : 'Historial de ventas',
-                style: TextStyle(
-                  color: context.colors.textHint,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w400,
-                )),
-          ],
-        ),
-      ]),
-      bottom: PreferredSize(
-        preferredSize: Size.fromHeight(1),
-        child: Divider(height: 1, color: context.colors.border),
-      ),
     );
   }
 }
@@ -323,7 +403,7 @@ class _PeriodBar extends StatelessWidget {
   Widget build(BuildContext context) {
     if (MediaQuery.sizeOf(context).width < 700) {
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        padding: const EdgeInsets.fromLTRB(12, 8, 4, 4),
         child: Row(children: [
           Expanded(
               child: DropdownButtonFormField<_Periodo>(
@@ -338,7 +418,8 @@ class _PeriodBar extends StatelessWidget {
               DropdownMenuItem(value: _Periodo.mes, child: Text('Este mes')),
               DropdownMenuItem(value: _Periodo.anio, child: Text('Este año')),
               DropdownMenuItem(
-                  value: _Periodo.personalizado, child: Text('Elegir fechas')),
+                  value: _Periodo.personalizado,
+                  child: Text('Elegir día, mes o año')),
             ],
             onChanged: (value) {
               if (value == _Periodo.personalizado) {
@@ -350,7 +431,7 @@ class _PeriodBar extends StatelessWidget {
           )),
           IconButton(
               onPressed: onCustom,
-              tooltip: 'Elegir fechas: $rangoLabel',
+              tooltip: 'Elegir día, mes, año o rango: $rangoLabel',
               icon: const Icon(Icons.date_range)),
           IconButton(
               onPressed: onReload,
@@ -470,37 +551,74 @@ class _HistorialTab extends ConsumerWidget {
 
     if (ventas.isEmpty) return _emptyState(context);
 
-    return Column(children: [
+    final sold = <String, Map<String, dynamic>>{};
+    for (final venta in ventas) {
+      if (venta['estado'] != 'COMPLETADA') continue;
+      for (final raw in venta['items'] as List? ?? const []) {
+        final item = Map<String, dynamic>.from(raw as Map);
+        final name = '${item['nombre_producto'] ?? 'Producto'}';
+        final key = '${item['producto_id'] ?? name}';
+        final product = sold.putIfAbsent(
+            key,
+            () => {
+                  'producto_id': key,
+                  'nombre': name,
+                  'cantidad': 0.0,
+                  'monto': 0.0,
+                });
+        product['cantidad'] =
+            toDouble(product['cantidad']) + toDouble(item['cantidad']);
+        product['monto'] =
+            toDouble(product['monto']) + toDouble(item['subtotal']);
+      }
+    }
+
+    return ListView(children: [
       // Barra de resumen rápido
       Container(
         color: context.colors.surface,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Row(children: [
-          Icon(Icons.info_outline,
-              size: 14, color: context.colors.textSecondary),
-          const SizedBox(width: 6),
-          Text('$total ventas en el período seleccionado',
-              style:
-                  TextStyle(color: context.colors.textSecondary, fontSize: 12)),
-          const Spacer(),
-          Text(
-            'Total: Bs. ${fmtMoney(ventas.fold<double>(0, (s, v) => s + toDouble(v['total'])))}',
-            style: const TextStyle(
-                color: AppColors.primary,
-                fontWeight: FontWeight.w700,
-                fontSize: 13),
-          ),
-        ]),
+        child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 16,
+            runSpacing: 8,
+            children: [
+              Text('$total ventas en el período seleccionado',
+                  style: TextStyle(
+                      color: context.colors.textSecondary, fontSize: 12)),
+              Text(
+                'Total mostrado: Bs. ${fmtMoney(ventas.fold<double>(0, (s, v) => s + toDouble(v['total'])))}',
+                style: const TextStyle(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13),
+              ),
+            ]),
       ),
       const Divider(height: 1),
-      Expanded(
-        child: ListView.separated(
-          itemCount: ventas.length,
-          separatorBuilder: (_, __) => const Divider(height: 1, indent: 72),
-          itemBuilder: (ctx, i) =>
-              _VentaTile(venta: ventas[i], onReload: onReload),
+      if (sold.isNotEmpty)
+        Padding(
+          padding:
+              EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 10 : 16),
+          child: ReportCard(
+              child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Productos más vendidos',
+                  style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              Text('Según las últimas ${ventas.length} ventas mostradas',
+                  style: TextStyle(
+                      color: context.colors.textSecondary, fontSize: 12)),
+              const SizedBox(height: 18),
+              ProductRankingChart(products: sold.values.toList(), limit: 3),
+            ],
+          )),
         ),
-      ),
+      for (final venta in ventas) ...[
+        _VentaTile(venta: venta, onReload: onReload),
+        const Divider(height: 1, indent: 72),
+      ],
     ]);
   }
 
@@ -535,11 +653,13 @@ class _VentaTile extends ConsumerWidget {
     final color = isAnulada ? AppColors.error : AppColors.primary;
     final fecha = venta['created_at']?.toString().substring(0, 16) ?? '';
 
+    final phone = MediaQuery.sizeOf(context).width < 600;
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      contentPadding: EdgeInsets.symmetric(
+          horizontal: phone ? 12 : 16, vertical: phone ? 2 : 6),
       leading: Container(
-        width: 44,
-        height: 44,
+        width: phone ? 36 : 44,
+        height: phone ? 36 : 44,
         decoration: BoxDecoration(
           color: color.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(10),
@@ -547,17 +667,22 @@ class _VentaTile extends ConsumerWidget {
         child: Icon(
           isAnulada ? Icons.cancel_outlined : Icons.receipt_long,
           color: color,
-          size: 22,
+          size: phone ? 18 : 22,
         ),
       ),
       title: Text(
         venta['numero_recibo'] as String,
-        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style:
+            TextStyle(fontWeight: FontWeight.w600, fontSize: phone ? 13 : 14),
       ),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 2),
         child: Text(
           '${venta['usuario']?['nombre_completo'] ?? '—'}  ·  $fecha',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: 12, color: context.colors.textSecondary),
         ),
       ),
@@ -574,7 +699,7 @@ class _VentaTile extends ConsumerWidget {
             color: color.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(20),
           ),
-          child: Text(estado,
+          child: Text(venta['es_simulada'] == true ? 'SIMULADA' : estado,
               style: TextStyle(
                   fontSize: 9,
                   fontWeight: FontWeight.bold,
@@ -625,6 +750,11 @@ class _VentaDetail extends ConsumerWidget {
     final pagos = venta['pagos'] as List? ?? [];
     final estado = venta['estado'] as String;
     final isComp = estado == 'COMPLETADA';
+    final auth = ref.watch(authProvider);
+    final canCancel = isComp &&
+        venta['es_simulada'] != true &&
+        auth is AuthAuthenticated &&
+        auth.user.isAdmin;
 
     return ListView(
       controller: scrollCtrl,
@@ -653,34 +783,43 @@ class _VentaDetail extends ConsumerWidget {
                 color: AppColors.primary, size: 22),
           ),
           const SizedBox(width: 12),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Detalle de Venta',
-                style: Theme.of(context)
-                    .textTheme
-                    .titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w700)),
-            Text(venta['numero_recibo'] as String,
-                style: TextStyle(
-                    color: context.colors.textSecondary, fontSize: 13)),
-          ]),
-          const Spacer(),
-          // Acciones: Anular + Recibo PDF
-          if (isComp) ...[
+          Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                Text('Detalle de Venta',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleLarge
+                        ?.copyWith(fontWeight: FontWeight.w700)),
+                Text(venta['numero_recibo'] as String,
+                    style: TextStyle(
+                        color: context.colors.textSecondary, fontSize: 13)),
+              ])),
+          IconButton(
+            tooltip: 'Cerrar detalle',
+            onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.close_rounded),
+          ),
+        ]),
+        if (isComp) ...[
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
             _ActionBtn(
               icon: Icons.picture_as_pdf,
               label: 'Recibo',
               color: AppColors.primary,
               onTap: () => _exportReciboPDF(context, ref),
             ),
-            const SizedBox(width: 8),
-            _ActionBtn(
-              icon: Icons.cancel_outlined,
-              label: 'Anular',
-              color: AppColors.error,
-              onTap: () => _anular(context, ref),
-            ),
-          ],
-        ]),
+            if (canCancel)
+              _ActionBtn(
+                icon: Icons.cancel_outlined,
+                label: 'Anular',
+                color: AppColors.error,
+                onTap: () => _anular(context, ref),
+              ),
+          ]),
+        ],
         const SizedBox(height: 20),
 
         // Info general
@@ -688,6 +827,12 @@ class _VentaDetail extends ConsumerWidget {
           _Row('Vendedor', venta['usuario']?['nombre_completo'] ?? '—'),
           _Row('Fecha', venta['created_at']?.toString().substring(0, 19) ?? ''),
           _Row('Estado', estado),
+          if (venta['es_simulada'] == true)
+            const Padding(
+                padding: EdgeInsets.symmetric(vertical: 10),
+                child: Text(
+                    'DEMOSTRACIÓN: venta sintética, sin cobro real ni cambio del stock físico.',
+                    style: TextStyle(fontWeight: FontWeight.w600))),
           if (venta['motivo_anulacion'] != null)
             _Row('Motivo anulación', venta['motivo_anulacion'].toString(),
                 valueColor: AppColors.error),
@@ -764,16 +909,7 @@ class _VentaDetail extends ConsumerWidget {
 
   Future<void> _exportReciboPDF(BuildContext context, WidgetRef ref) async {
     try {
-      final response = await ref.read(dioProvider).get<List<int>>(
-            '${ApiConstants.ventas}/${venta['id']}/recibo',
-            queryParameters: {'format': 'pdf'},
-            options: Options(responseType: ResponseType.bytes),
-          );
-      final bytes = Uint8List.fromList(response.data!);
-      await Printing.layoutPdf(
-          onLayout: (_) async => bytes,
-          name: 'recibo-${venta['numero_recibo']}.pdf',
-          dynamicLayout: false);
+      await printReceipt(context, ref.read(dioProvider), venta);
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -783,6 +919,8 @@ class _VentaDetail extends ConsumerWidget {
   }
 
   Future<void> _anular(BuildContext context, WidgetRef ref) async {
+    final auth = ref.read(authProvider);
+    if (auth is! AuthAuthenticated || !auth.user.isAdmin) return;
     final ctrl = TextEditingController();
     final motivo = await showDialog<String>(
       context: context,
@@ -832,13 +970,19 @@ class _VentaDetail extends ConsumerWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 class _ReportesTab extends StatelessWidget {
   final Map<String, dynamic> ventasData, ganancias;
+  final Map<String, dynamic>? previousData;
+  final String comparisonLabel;
   final bool loading;
+  final String origen;
   final DateTime desde, hasta;
   final VoidCallback onReload;
   final WidgetRef dioRef;
   const _ReportesTab(
       {required this.ventasData,
       required this.ganancias,
+      this.previousData,
+      this.comparisonLabel = 'vs. período anterior',
+      this.origen = 'real',
       required this.loading,
       required this.desde,
       required this.hasta,
@@ -848,6 +992,9 @@ class _ReportesTab extends StatelessWidget {
   Widget build(BuildContext context) => SalesReportPanel(
       data: ventasData,
       profits: ganancias,
+      previous: previousData,
+      comparisonLabel: comparisonLabel,
+      origen: origen,
       desde: desde,
       hasta: hasta,
       loading: loading);
@@ -924,16 +1071,22 @@ class _Row extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 5),
         child: Row(children: [
-          Text(label,
-              style: labelStyle ??
-                  TextStyle(color: context.colors.textSecondary, fontSize: 13)),
-          const Spacer(),
-          Text(value,
-              style: TextStyle(
-                color: valueColor ?? context.colors.textPrimary,
-                fontWeight: valueBold ? FontWeight.w700 : FontWeight.w500,
-                fontSize: valueFontSize ?? 13,
-              )),
+          Expanded(
+              flex: 2,
+              child: Text(label,
+                  style: labelStyle ??
+                      TextStyle(
+                          color: context.colors.textSecondary, fontSize: 13))),
+          const SizedBox(width: 12),
+          Expanded(
+              flex: 3,
+              child: Text(value,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(
+                    color: valueColor ?? context.colors.textPrimary,
+                    fontWeight: valueBold ? FontWeight.w700 : FontWeight.w500,
+                    fontSize: valueFontSize ?? 13,
+                  ))),
         ]),
       );
 }

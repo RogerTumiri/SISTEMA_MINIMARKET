@@ -85,11 +85,10 @@ void main() {
     ]);
     addTearDown(container.dispose);
     addTearDown(dio.close);
-    final router = container.read(routerProvider);
     await tester.pumpWidget(UncontrolledProviderScope(
         container: container,
-        child: MaterialApp.router(
-            theme: ThemeData(fontFamily: 'TestRoboto'), routerConfig: router)));
+        child: Consumer(builder:(_,ref,__)=>MaterialApp.router(
+            theme: ThemeData(fontFamily: 'TestRoboto'), routerConfig: ref.watch(routerProvider)))));
     await tester.pumpAndSettle();
     return (container, requests);
   }
@@ -104,7 +103,7 @@ void main() {
     container.read(routerProvider).go('/pos');
     await tester.pumpAndSettle();
     container.read(cartProvider.notifier).addOrUpdate(CartItem(
-        productoId: 'product', nombre: 'Compra de prueba', precioUnitario: 100, precioCosto: 60));
+        productoId: 'product', nombre: 'Compra de prueba', precioBase: 100));
     await tester.pumpAndSettle();
     final field = find.widgetWithText(TextField, 'Monto entregado');
     await tester.ensureVisible(field);
@@ -163,8 +162,7 @@ void main() {
     container.read(cartProvider.notifier).addOrUpdate(CartItem(
         productoId: 'product',
         nombre: 'Arroz',
-        precioUnitario: 12,
-        precioCosto: 8));
+        precioBase: 12));
     await tester.tap(find.byKey(const ValueKey('module-/products')));
     await tester.pumpAndSettle();
     final search = find.widgetWithText(TextField, 'Buscar productos...');
@@ -242,15 +240,14 @@ void main() {
     container.read(cartProvider.notifier).addOrUpdate(CartItem(
         productoId: 'product',
         nombre: 'Arroz',
-        precioUnitario: 12,
-        precioCosto: 8));
+        precioBase: 12));
     (container.read(authProvider.notifier) as _Auth).signOut();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(router.routeInformationProvider.value.uri.path, '/login');
+    expect(container.read(routerProvider).routeInformationProvider.value.uri.path, '/login');
     (container.read(authProvider.notifier) as _Auth).signIn();
     await tester.pumpAndSettle();
-    router.go('/pos');
+    container.read(routerProvider).go('/pos');
     await tester.pumpAndSettle();
     expect(container.read(cartProvider), isEmpty);
     expect(tester.takeException(), isNull);
@@ -259,11 +256,11 @@ void main() {
   testWidgets('session expiry retains the cart for the same account', (tester) async {
     final (container, _) = await mount(tester);
     final router=container.read(routerProvider);router.go('/pos');await tester.pumpAndSettle();
-    container.read(cartProvider.notifier).addOrUpdate(CartItem(productoId:'product',nombre:'Arroz',precioUnitario:12,precioCosto:8));
+    container.read(cartProvider.notifier).addOrUpdate(CartItem(productoId:'product',nombre:'Arroz',precioBase:12));
     final auth=container.read(authProvider.notifier) as _Auth;
     auth.expire();await tester.pump();await tester.pump(const Duration(milliseconds:300));
-    expect(router.routeInformationProvider.value.uri.path,'/login');
-    auth.signIn();await tester.pumpAndSettle();router.go('/pos');await tester.pumpAndSettle();
+    expect(container.read(routerProvider).routeInformationProvider.value.uri.path,'/login');
+    auth.signIn();await tester.pumpAndSettle();container.read(routerProvider).go('/pos');await tester.pumpAndSettle();
     expect(container.read(cartProvider).single.nombre,'Arroz');
   });
 }

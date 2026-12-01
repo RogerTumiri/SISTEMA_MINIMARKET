@@ -20,7 +20,7 @@ final businessEventsProvider = StreamProvider.autoDispose<String>((ref) {
   var disposed = false;
   var token = auth.token;
   Timer? timer;
-  for (final event in ['venta.nueva', 'venta.anulada', 'caja.apertura', 'caja.cierre']) {
+  for (final event in ['venta.nueva', 'venta.anulada', 'caja.apertura', 'caja.cierre', 'producto.actualizado']) {
     socket.on(event, (_) { if (!disposed) events.add(event); });
   }
   socket.onConnect((_) { if (!disposed) events.add('reconexion'); });

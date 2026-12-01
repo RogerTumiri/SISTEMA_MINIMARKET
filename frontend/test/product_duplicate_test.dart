@@ -22,7 +22,7 @@ void main(){
   await tester.enterText(name,'Arro');await tester.pump(const Duration(milliseconds:200));
   await tester.enterText(name,'Arroz  Grano de Oro');await tester.pump(const Duration(milliseconds:399));expect(lookups,isEmpty);
   await tester.pump(const Duration(milliseconds:2));await tester.pumpAndSettle();
-  expect(lookups,['Arroz  Grano de Oro']);expect(find.text('Este producto ya existe'),findsOneWidget);
+  expect(lookups,['Arroz  Grano de Oro']);expect(find.text('Este producto ya existe. Si es otro tamaño, indícalo abajo.'),findsOneWidget);
   expect(find.text('Arroz Grano de Oro · Código: 777'),findsOneWidget);
   expect(tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton,'Crear')).onPressed,isNull);
   await tester.pumpWidget(const SizedBox());dio.close();

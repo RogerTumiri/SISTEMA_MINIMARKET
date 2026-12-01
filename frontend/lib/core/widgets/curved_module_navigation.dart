@@ -133,7 +133,7 @@ class _CurvedModuleNavigationState extends State<CurvedModuleNavigation>
                                   height: _diameter,
                                   child: DecoratedBox(
                                     decoration: BoxDecoration(
-                                      color: context.colors.surface,
+                                      color: AppColors.primary,
                                       shape: BoxShape.circle,
                                       boxShadow: [
                                         BoxShadow(
@@ -147,7 +147,7 @@ class _CurvedModuleNavigationState extends State<CurvedModuleNavigation>
                                     child: Icon(
                                       widget.destinations[frame.icon].icon,
                                       key: const Key('navigation-bubble-icon'),
-                                      color: context.colors.primaryInk,
+                                      color: Colors.white,
                                       size: 27,
                                     ),
                                   ),
@@ -224,7 +224,10 @@ class _CurvedModuleNavigationState extends State<CurvedModuleNavigation>
                                     child: Padding(
                                       padding:
                                           const EdgeInsets.fromLTRB(2, 0, 2, 9),
-                                      child: Text(module.label,
+                                      child: Text(
+                                          module.route == '/ai'
+                                              ? 'Demanda'
+                                              : module.label,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(

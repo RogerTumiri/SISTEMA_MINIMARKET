@@ -32,7 +32,7 @@ class ThemeModeButton extends ConsumerWidget {
               child: SizedBox(
                 width: 80,
                 height: 48,
-                child: Center(
+                child: RepaintBoundary(child: Center(
                   child: AnimatedContainer(
                     duration: duration,
                     curve: Curves.easeInOutCubic,
@@ -85,7 +85,7 @@ class ThemeModeButton extends ConsumerWidget {
                       ),
                     ]),
                   ),
-                ),
+                )),
               ),
             ),
           ),

@@ -55,13 +55,12 @@ class _TestApp extends ConsumerWidget {
         theme: AppTheme.theme,
         darkTheme: AppTheme.darkTheme,
         themeMode: ref.watch(themeModeProvider),
-        themeAnimationDuration: const Duration(milliseconds: 280),
-        themeAnimationCurve: Curves.easeInOutCubic,
+        themeAnimationDuration: Duration.zero,
         home: RepaintBoundary(
             key: const Key('capture'),
             child: Scaffold(
                 appBar: AppBar(
-                    title: const Text('MiniMarket'),
+                    title: const Text('PredictStock'),
                     actions: const [ThemeModeButton()]),
                 body: screen)),
       );
@@ -162,16 +161,16 @@ void main() {
         matchesGoldenFile('goldens/users_dark_mobile.png'));
   });
 
-  testWidgets('theme switch animates, persists and handles rapid taps',
+  testWidgets('theme palette applies immediately, persists and handles rapid taps',
       (tester) async {
     final (container, _) = await mount(tester, const UsersScreen());
     final screen = tester.element(find.byType(UsersScreen));
     await tester.tap(find.byKey(const Key('theme-toggle')));
     await tester.pump();
+    expect(Theme.of(screen).brightness, Brightness.dark);
     await tester.pump(const Duration(milliseconds: 140));
     final transition = Theme.of(screen).extension<AppPalette>()!;
-    expect(transition.progress, greaterThan(0));
-    expect(transition.progress, lessThan(1));
+    expect(transition.progress, 1);
     await tester.pumpAndSettle();
     expect(identical(screen, tester.element(find.byType(UsersScreen))), isTrue);
     expect(container.read(themeModeProvider), ThemeMode.dark);
@@ -219,6 +218,19 @@ void main() {
         findsOneWidget);
     expect(container.read(cartProvider).single.cantidad, 2);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Tab suffix submits once and keeps the scanner ready', (tester) async {
+    final (container, requests) = await mount(tester, const PosScreen());
+    final field = find.widgetWithText(TextField, 'Escanear código de barras');
+    await tester.enterText(field, ']E00012345678905');
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(container.read(cartProvider).single.cantidad, 1);
+    expect(requests.where((r)=>r.path.endsWith('/barcode/0012345678905')).length,1);
+    expect(tester.widget<TextField>(field).controller!.text,isEmpty);
+    expect(tester.widget<TextField>(field).focusNode!.hasFocus,true);
+    expect(tester.takeException(),isNull);
   });
 
   testWidgets('camera detection adds once and releases the camera on exit',

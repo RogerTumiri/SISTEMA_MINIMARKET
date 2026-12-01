@@ -23,6 +23,8 @@ Future<DateTimeRange?> showCompactDateRangePicker(
                             lastDate: currentDate ?? DateTime.now(),
                             currentDate: currentDate,
                             initialDateRange: range,
+                            // Solo calendario: se elige día, mes y año sin escribir.
+                            initialEntryMode: DatePickerEntryMode.calendarOnly,
                             helpText: 'Selecciona el período',
                             saveText: 'Aplicar',
                             cancelText: 'Cancelar'),
@@ -57,6 +59,7 @@ class ExpiryDateField extends StatelessWidget {
                       firstDate: DateTime(2000),
                       lastDate: DateTime(2100),
                       helpText: 'Vencimiento del lote',
+                      initialEntryMode: DatePickerEntryMode.calendarOnly,
                       cancelText: 'Cancelar',
                       confirmText: 'Aceptar',
                       builder: (context, child) => Localizations.override(

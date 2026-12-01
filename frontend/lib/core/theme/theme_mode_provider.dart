@@ -21,7 +21,11 @@ class ThemeModeController extends Notifier<ThemeMode> {
       final prefs = await SharedPreferences.getInstance();
       final value = prefs.getString('appearance.mode');
       if (ref.mounted && revision == _revision) {
-        state = value == 'dark' ? ThemeMode.dark : value == 'light' ? ThemeMode.light : ThemeMode.system;
+        state = value == 'dark'
+            ? ThemeMode.dark
+            : value == 'light'
+                ? ThemeMode.light
+                : ThemeMode.system;
       }
     } catch (_) {
       /* La apariencia sigue funcionando si el navegador no permite guardar. */
@@ -29,6 +33,7 @@ class ThemeModeController extends Notifier<ThemeMode> {
   }
 
   Future<void> select(ThemeMode mode) {
+    if (state == mode) return _writes;
     _revision++;
     state = mode;
     _writes = _writes.then((_) async {

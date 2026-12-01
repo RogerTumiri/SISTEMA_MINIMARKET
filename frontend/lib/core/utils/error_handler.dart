@@ -4,8 +4,10 @@ import 'package:dio/dio.dart';
 String friendlyError(dynamic error) {
   if (error is DioException) {
     // Sin conexión al servidor
-    if (error.type == DioExceptionType.connectionTimeout ||
-        error.type == DioExceptionType.connectionError) {
+    if (error.type == DioExceptionType.connectionTimeout) {
+      return 'El servidor tardó en responder. Comprueba la conexión (Wi-Fi o Tailscale) y vuelve a intentar.';
+    }
+    if (error.type == DioExceptionType.connectionError) {
       return 'No se pudo conectar al servidor. Verifique su conexión a internet.';
     }
     if (error.type == DioExceptionType.receiveTimeout) {

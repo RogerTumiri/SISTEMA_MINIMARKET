@@ -31,8 +31,8 @@ class _Auth extends AuthNotifier {
 }
 
 Future<void> mount(WidgetTester tester, Widget screen,
-    {bool dark = false}) async {
-  tester.view.physicalSize = const Size(320, 568);
+    {bool dark = false, bool compact = false, Size size = const Size(320, 568)}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -43,6 +43,7 @@ Future<void> mount(WidgetTester tester, Widget screen,
           options.path == '/configuracion') {
         data = <String, dynamic>{};
       }
+      if (options.path == '/negocio') { data = {'negocio': {'id':'qa','nombre':'Negocio QA','direccion':'','telefono':''},'sucursales':<Map<String,dynamic>>[]}; }
       if (options.path == '/cajas/activa') {
         data = {'id': 'demo', 'monto_apertura': 0};
       }
@@ -71,15 +72,20 @@ Future<void> mount(WidgetTester tester, Widget screen,
         authProvider.overrideWith(_Auth.new),
       ],
       child: MaterialApp(
-          theme:
-              dark ? AppTheme.darkTheme : ThemeData(fontFamily: 'TestRoboto'),
+          theme: compact
+              ? AppTheme.compact(AppTheme.theme.copyWith(
+                  textTheme: AppTheme.theme.textTheme
+                      .apply(fontFamily: 'TestRoboto')))
+              : dark
+                  ? AppTheme.darkTheme
+                  : ThemeData(fontFamily: 'TestRoboto'),
           home: Scaffold(
             appBar: AppBar(toolbarHeight: 68, title: const Text('MiniMarket')),
             body: screen,
             bottomNavigationBar: const SizedBox(height: 74),
           ))));
   await tester.pump();
-  await tester.pump(const Duration(milliseconds: 300));
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -112,6 +118,25 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+  // Tema compacto del celular (el mismo que aplica la app bajo 600 px).
+  for (final entry in screens.entries) {
+    testWidgets('${entry.key} fits a 360 px phone with the compact theme',
+        (tester) async {
+      await mount(tester, entry.value,
+          compact: true, size: const Size(360, 740));
+      expect(tester.takeException(), isNull);
+      const previews = {
+        'Productos': 'products',
+        'Punto de venta': 'pos',
+        'Ventas': 'sales'
+      };
+      if (previews.containsKey(entry.key)) {
+        await expectLater(find.byType(MaterialApp),
+            matchesGoldenFile('goldens/compact_${previews[entry.key]}_360.png'));
+      }
+    });
+  }
+
   testWidgets('inventory keeps corrections separate from purchases', (tester) async {
     await mount(tester, const InventoryScreen());
     expect(find.text('Registrar compra'), findsOneWidget);
@@ -133,7 +158,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('QR').last);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Escanee el QR para pagar'));
+    await tester.ensureVisible(find.byKey(const Key('pos-qr-note')));
     expect(tester.takeException(), isNull);
     tester.view.viewInsets = const FakeViewPadding(bottom: 200);
     await tester.pumpAndSettle();

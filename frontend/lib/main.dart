@@ -1,3 +1,4 @@
+import 'core/network/server_connection.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,19 +6,21 @@ import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_mode_provider.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ProviderScope(child: MiniMarketApp()));
+  await loadServerConnection();
+  runApp(ValueListenableBuilder<int>(valueListenable: connectionRevision,
+    builder: (_, revision, child) => ProviderScope(key: ValueKey(revision), child: const PredictStockApp())));
 }
 
-class MiniMarketApp extends ConsumerWidget {
-  const MiniMarketApp({super.key});
+class PredictStockApp extends ConsumerWidget {
+  const PredictStockApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
     return MaterialApp.router(
-      title: 'MiniMarket Pro',
+      title: 'PredictStock',
       locale: const Locale('es', 'BO'),
       supportedLocales: const [Locale('es', 'BO')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -25,11 +28,15 @@ class MiniMarketApp extends ConsumerWidget {
       theme: AppTheme.theme,
       darkTheme: AppTheme.darkTheme,
       themeMode: ref.watch(themeModeProvider),
-      themeAnimationDuration:
-          MediaQueryData.fromView(View.of(context)).disableAnimations
-              ? Duration.zero
-              : const Duration(milliseconds: 160),
-      themeAnimationCurve: Curves.easeOutCubic,
+      // Apply the palette once. Animating the inherited Theme rebuilds every
+      // themed widget on each frame, including retained, offstage modules.
+      // The switch keeps its small local animation in ThemeModeButton.
+      themeAnimationDuration: Duration.zero,
+      // En celular, botones, campos y chips compactos y uniformes en todo el sistema.
+      builder: (context, child) =>
+          MediaQuery.sizeOf(context).width < AppTheme.compactBreakpoint
+              ? Theme(data: AppTheme.compact(Theme.of(context)), child: child!)
+              : child!,
       routerConfig: router,
     );
   }

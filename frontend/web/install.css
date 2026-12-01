@@ -1,20 +1,40 @@
-.install-dialog { box-sizing:border-box; width:calc(100% - 32px); max-width:480px; max-height:90dvh; padding:28px; border:1px solid #e2e8f0; border-radius:24px; color:#1a1f36; background:#fff; font:15px/1.55 system-ui,sans-serif; box-shadow:0 24px 100px #10224b40; }
-.install-dialog::backdrop { background:#10224b80; backdrop-filter:blur(5px); }
+.install-dialog {
+  --install-bg:#fff; --install-soft:#f5f7fb; --install-text:#1a1f36;
+  --install-muted:#5a6478; --install-border:#e2e8f0; --install-accent:#2857cd;
+  box-sizing:border-box; width:calc(100% - 32px); max-width:480px;
+  max-height:calc(100dvh - 32px); padding:28px; overflow-y:auto;
+  border:1px solid var(--install-border); border-radius:24px;
+  color:var(--install-text); background:var(--install-bg);
+  font:15px/1.55 system-ui,sans-serif; box-shadow:0 24px 80px #10224b30;
+  color-scheme:light;
+}
+.install-dialog[data-theme="dark"] {
+  --install-bg:#171f32; --install-soft:#202b42; --install-text:#f0f4fc;
+  --install-muted:#b5bfd2; --install-border:#33415e; --install-accent:#9bbaff;
+  color-scheme:dark; box-shadow:0 24px 80px #0008;
+}
+.install-dialog::backdrop { background:#10224b80; backdrop-filter:blur(4px); }
 .install-dialog [hidden] { display:none !important; }
-.install-dialog h1 { font-size:26px; line-height:1.2; letter-spacing:-.6px; margin:12px 0; }
-.install-dialog h2 { font-size:14px; margin:18px 0 4px; }
-.install-dialog p { color:#536176; margin:8px 0 16px; }
+.install-dialog h1 { font-size:clamp(22px,5vw,28px); line-height:1.2; letter-spacing:-.7px; margin:10px 0 12px; }
+.install-dialog h2 { color:var(--install-text); font-size:14px; margin:0 0 6px; }
+.install-dialog p { color:var(--install-muted); margin:8px 0 16px; }
 .install-heading { display:flex; justify-content:space-between; align-items:center; }
-.install-mark { display:grid; place-items:center; width:48px; height:48px; background:#2a55c4; color:white; border-radius:14px; font-weight:800; font-size:26px; }
-.install-dialog button { font:600 14px system-ui,sans-serif; cursor:pointer; min-height:48px; border-radius:12px; padding:12px 16px; }
-.install-dialog button:focus-visible { outline:3px solid #2a55c4; outline-offset:3px; }
-.install-close { border:0; background:#f5f7fb; font-size:26px !important; width:48px; color:#536176; }
-.install-dialog .install-eyebrow { margin-top:22px; color:#2a55c4; font-size:11px; font-weight:700; letter-spacing:1.4px; }
-.install-primary { background:#2a55c4; color:white; border:0; width:100%; margin:8px 0; }
-.install-dialog .install-download { display:block; box-sizing:border-box; text-align:center; text-decoration:none; border-radius:12px; padding:14px 16px; font-weight:600; }
-.install-download:focus-visible { outline:3px solid #2a55c4; outline-offset:3px; }
-.install-secondary { background:white; color:#2a55c4; border:1px solid #bdcffa; }
-.install-note { background:#f5f7fb; border:1px solid #e2e8f0; border-radius:16px; padding:0 16px 12px; margin-top:20px; }
-.install-address { overflow-wrap:anywhere; user-select:text; font-size:13px; }
-.install-dialog .install-footnote { font-size:12px; margin:18px 0 0; }
-@media (max-width:360px) { .install-dialog { padding:20px; } }
+.install-mark { display:grid; place-items:center; width:52px; height:52px; background:#3b6ff0; color:white; border-radius:16px; box-shadow:0 6px 16px #3b6ff025; }
+.install-dialog button, .install-download { font:600 14px system-ui,sans-serif; cursor:pointer; min-height:44px; border-radius:12px; padding:12px 16px; }
+.install-dialog :is(button,a,summary):focus-visible { outline:3px solid var(--install-accent); outline-offset:3px; }
+.install-close { border:1px solid var(--install-border); background:var(--install-soft); font-size:24px !important; width:44px; padding:4px !important; color:var(--install-muted); }
+.install-dialog .install-eyebrow { margin:20px 0 0; color:var(--install-accent); font-size:11px; font-weight:700; letter-spacing:1.5px; }
+.install-primary { background:#2857cd; color:white; border:0; width:100%; margin:8px 0; }
+.install-primary:hover { background:#204bb8; }
+.install-primary:disabled { opacity:.65; cursor:wait; }
+.install-dialog .install-download { display:block; box-sizing:border-box; text-align:center; text-decoration:none; }
+.install-secondary { background:var(--install-bg); color:var(--install-accent); border:1px solid var(--install-border); }
+.install-option { background:var(--install-soft); border:1px solid var(--install-border); border-radius:16px; padding:16px; margin-top:14px; }
+.install-option p:last-child { margin-bottom:0; }
+.install-option p { font-size:13px; line-height:1.6; }
+.install-note { border-top:1px solid var(--install-border); padding-top:16px; margin-top:20px; }
+.install-note summary { cursor:pointer; font-size:13px; font-weight:600; color:var(--install-text); padding:4px 0; }
+.install-note p { font-size:13px; }
+.install-address { overflow-wrap:anywhere; user-select:text; padding:10px; background:var(--install-soft); border-radius:8px; }
+.install-dialog .install-footnote { font-size:12px; line-height:1.6; margin:16px 0 0; }
+@media (max-width:360px) { .install-dialog { padding:20px; border-radius:20px; } }

@@ -1,3 +1,4 @@
+import '../../../../core/widgets/compact_date_picker.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -196,7 +197,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> with SingleTicker
           final c = est == 'CRITICO' || est == 'SIN_STOCK' ? AppColors.error : AppColors.warning;
           return Card(child: ListTile(leading: Icon(Icons.warning_outlined, color: c),
             title: Text(prod['nombre'] as String? ?? ''),
-            subtitle: Text('Stock: ${prod['stock_actual']} / Mín: ${prod['stock_minimo']}'),
+            subtitle: Text('Stock: ${fmtQuantity(prod['stock_actual'])} / Mín: ${fmtQuantity(prod['stock_minimo'])}'),
             trailing: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(color: c.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
@@ -280,8 +281,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> with SingleTicker
   }
 
   Future<void> _pickDateRange() async {
-    final picked = await showDateRangePicker(context: context, firstDate: DateTime(2024), lastDate: DateTime.now(),
-      initialDateRange: DateTimeRange(start: _desde, end: _hasta));
+    final picked = await showCompactDateRangePicker(context, DateTimeRange(start: _desde, end: _hasta));
     if (picked != null) { setState(() { _desde = picked.start; _hasta = picked.end; _quickFilter = ''; }); _load(); }
   }
 

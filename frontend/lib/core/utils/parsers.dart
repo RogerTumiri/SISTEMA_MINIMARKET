@@ -9,6 +9,10 @@ double toDouble(dynamic v) {
 /// Formatea un double a String con 2 decimales.
 String fmtMoney(dynamic v) => toDouble(v).toStringAsFixed(2);
 
+/// PostgreSQL NUMERIC uses three decimals for stock. Keep fractions, hide zeroes.
+String fmtQuantity(dynamic v) => toDouble(v).toStringAsFixed(3)
+    .replaceFirst(RegExp(r'\.?0+$'), '');
+
 /// Convierte cualquier valor dinámico a int de forma segura.
 int toInt(dynamic v) {
   if (v == null) return 0;

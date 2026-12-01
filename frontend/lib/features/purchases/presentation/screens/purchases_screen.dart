@@ -1,10 +1,12 @@
 import 'supplier_dialog.dart';
+import 'purchase_dialog.dart';
 import 'receive_purchase_dialog.dart';
 import '../../../../core/widgets/compact_date_picker.dart';
-import '../../../../core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/parsers.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/network/business_revision.dart';
 
@@ -50,6 +52,11 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen> {
   Future<void> _action(Map<String, dynamic> purchase, String action) async {
     if (_busy) return;
     Map<String, dynamic> payload = {};
+    if (action == 'anular') {
+      final reason = await _askCancelReason(purchase);
+      if (reason == null || !mounted) return;
+      payload = {'motivo': reason};
+    }
     if (action == 'recibir') {
       final lots = await showDialog<List<Map<String, dynamic>>>(
           context: context,
@@ -76,6 +83,67 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen> {
     }
   }
 
+  static const _statusLabels = {
+    'BORRADOR': 'Borrador (sin efecto en stock)',
+    'APROBADA': 'Aprobada, pendiente de recibir',
+    'CONFIRMADA': 'Recibida',
+    'ANULADA': 'Anulada',
+  };
+
+  String _line(Map item) {
+    final product = item['producto'] as Map?;
+    final name = product == null
+        ? 'Producto'
+        : '${product['nombre']}${product['presentacion'] == null ? '' : ' ${product['presentacion']}'}';
+    final unit = (product?['unidad_medida'] as Map?)?['simbolo'] ?? '';
+    final quantity = fmtQuantity(item['cantidad']);
+    final pack = item['presentacion_cantidad'] == null
+        ? ''
+        : ' (${fmtQuantity(item['presentacion_cantidad'])} ${item['presentacion_nombre'] ?? 'paquete'} × ${fmtQuantity(item['unidades_por_presentacion'])})';
+    final cost = item['costo_unitario'] ?? item['precio_unitario'];
+    return '$name: $quantity $unit$pack · Bs. ${fmtMoney(cost)} c/u · Bs. ${fmtMoney(item['subtotal'])}';
+  }
+
+  Future<String?> _askCancelReason(Map<String, dynamic> purchase) {
+    final ctrl = TextEditingController();
+    final received = purchase['estado'] == 'CONFIRMADA';
+    return showDialog<String>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+            builder: (ctx, setLocal) => AlertDialog(
+                  title: const Text('Anular compra'),
+                  content: SizedBox(
+                      width: 420,
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Text(received
+                            ? 'La compra ya ingresó al stock. Se registrará un movimiento de salida que la compensa; el historial se conserva. Solo es posible si sus unidades no se vendieron ni ajustaron.'
+                            : 'La compra no ingresó al stock. Quedará anulada en el historial.'),
+                        const SizedBox(height: 12),
+                        TextField(
+                            key: const Key('purchase-cancel-reason'),
+                            controller: ctrl,
+                            autofocus: true,
+                            maxLength: 500,
+                            minLines: 2,
+                            maxLines: 3,
+                            onChanged: (_) => setLocal(() {}),
+                            decoration: const InputDecoration(
+                                labelText: 'Motivo de la anulación *')),
+                      ])),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('Cancelar')),
+                    FilledButton(
+                        key: const Key('purchase-cancel-confirm'),
+                        onPressed: ctrl.text.trim().length < 5
+                            ? null
+                            : () => Navigator.pop(ctx, ctrl.text.trim()),
+                        child: const Text('Anular compra')),
+                  ],
+                )));
+  }
+
   @override
   Widget build(BuildContext context) => DefaultTabController(
       length: 2,
@@ -87,16 +155,13 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen> {
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Text('Compras',
-                      style:
-                          TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                   FilledButton.icon(
                       onPressed: _busy
                           ? null
                           : () async {
                               final created = await showDialog<bool>(
                                   context: context,
-                                  builder: (_) => const _PurchaseDialog());
+                                  builder: (_) => const PurchaseDialog());
                               if (created == true && mounted) await _load();
                             },
                       icon: const Icon(Icons.add),
@@ -122,7 +187,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen> {
         const Padding(
             padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
             child: Text(
-                'Registra la compra, apruébala y confirma su recepción. El stock ingresa una sola vez al recibir.')),
+                'Un borrador no modifica el stock. Apruébalo y confirma la recepción: las unidades y el costo ingresan una sola vez, al recibir.')),
         const TabBar(
             tabs: [Tab(text: 'Compras'), Tab(text: 'Lotes recibidos')]),
         Expanded(
@@ -143,12 +208,27 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                      '${p['numero_factura'] ?? 'Sin factura'} · $status',
+                                      '${p['numero_factura'] ?? 'Sin comprobante'} · ${_statusLabels[status] ?? status}',
                                       style: const TextStyle(
                                           fontWeight: FontWeight.bold)),
                                   Text(
                                       '${p['proveedor']?['nombre_empresa'] ?? 'Sin proveedor'} · ${p['fecha_compra']}'),
-                                  Text('Total: Bs. ${p['total']}'),
+                                  for (final item
+                                      in p['items'] as List? ?? const [])
+                                    Padding(
+                                        padding: const EdgeInsets.only(top: 2),
+                                        child: Text(_line(item as Map),
+                                            style: TextStyle(
+                                                fontSize: 13,
+                                                color: context
+                                                    .colors.textSecondary))),
+                                  Text('Total: Bs. ${fmtMoney(p['total'])}'),
+                                  if (status == 'ANULADA' &&
+                                      p['motivo_anulacion'] != null)
+                                    Text(
+                                        'Motivo de anulación: ${p['motivo_anulacion']}',
+                                        style: const TextStyle(
+                                            color: AppColors.error)),
                                   if (status == 'BORRADOR')
                                     TextButton(
                                         onPressed: _busy
@@ -162,6 +242,15 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen> {
                                             : () => _action(p, 'recibir'),
                                         child: const Text(
                                             'Recibir mercadería e ingresar stock')),
+                                  if (status != 'ANULADA')
+                                    TextButton(
+                                        key: Key('purchase-cancel-${p['id']}'),
+                                        style: TextButton.styleFrom(
+                                            foregroundColor: AppColors.error),
+                                        onPressed: _busy
+                                            ? null
+                                            : () => _action(p, 'anular'),
+                                        child: const Text('Anular compra')),
                                 ])));
                   }),
           _lots.isEmpty
@@ -177,9 +266,9 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen> {
                         child: ListTile(
                             contentPadding: const EdgeInsets.all(16),
                             title: Text(
-                                '${l['producto_nombre']} · ${l['codigo']}'),
+                                '${l['producto_nombre']}${l['producto_presentacion'] == null ? '' : ' ${l['producto_presentacion']}'} · ${l['codigo']}'),
                             subtitle: Text(
-                                'Recibido: ${l['cantidad']} · Saldo: ${l['cantidad_disponible']}\nVencimiento: ${displayDate(l['fecha_vencimiento'] as String?)}${l['saldo_inicial_estimado']==true?'\nSaldo histórico estimado; verifica las unidades físicas.':''}'),
+                                'Recibido: ${l['cantidad']} · Saldo: ${l['cantidad_disponible']}\nVencimiento: ${displayDate(l['fecha_vencimiento'] as String?)}${l['saldo_inicial_estimado'] == true ? '\nSaldo histórico estimado; verifica las unidades físicas.' : ''}'),
                             trailing: IconButton(
                                 tooltip: 'Editar lote y vencimiento',
                                 icon: const Icon(Icons.edit_calendar_outlined),
@@ -209,235 +298,4 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen> {
                   }),
         ])),
       ]));
-}
-
-class _PurchaseDialog extends ConsumerStatefulWidget {
-  const _PurchaseDialog();
-  @override
-  ConsumerState<_PurchaseDialog> createState() => _PurchaseDialogState();
-}
-
-class _PurchaseDialogState extends ConsumerState<_PurchaseDialog> {
-  final _form = GlobalKey<FormState>();
-  final _quantity = TextEditingController(text: '1'),
-      _cost = TextEditingController(),
-      _invoice = TextEditingController(),
-      _lotCode = TextEditingController();
-  String? _expiry;
-  List<Map<String, dynamic>> _products = [], _suppliers = [];
-  final List<Map<String, dynamic>> _items = [];
-  String? _product, _supplier, _error;
-  bool _loading = true, _saving = false;
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    try {
-      final r = await Future.wait([
-        ref
-            .read(dioProvider)
-            .get('/productos', queryParameters: {'limit': 100}),
-        ref.read(dioProvider).get('/proveedores')
-      ]);
-      if (!mounted) return;
-      _products = List<Map<String, dynamic>>.from(r[0].data['data'] as List);
-      _suppliers = List<Map<String, dynamic>>.from(r[1].data['data'] as List);
-    } catch (_) {
-      _error = 'No se pudieron cargar los catálogos.';
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  @override
-  void dispose() {
-    _quantity.dispose();
-    _cost.dispose();
-    _invoice.dispose();
-    _lotCode.dispose();
-    super.dispose();
-  }
-
-  void _add() {
-    if (!_form.currentState!.validate()) return;
-    final product = _products.firstWhere((p) => p['id'] == _product);
-    setState(() => _items.add({
-          'producto_id': _product,
-          'nombre': product['nombre'],
-          'cantidad': double.parse(_quantity.text.replaceAll(',', '.')),
-          'precio_unitario': double.parse(_cost.text.replaceAll(',', '.')),
-          if (_lotCode.text.trim().isNotEmpty)
-            'lote_codigo': _lotCode.text.trim(),
-          if (_expiry != null) 'fecha_vencimiento': _expiry
-        }));
-  }
-
-  Future<void> _save() async {
-    if (_items.isEmpty) {
-      setState(() => _error = 'Agrega al menos un producto.');
-      return;
-    }
-    setState(() => _saving = true);
-    try {
-      await ref.read(dioProvider).post('/compras', data: {
-        'estado': 'BORRADOR',
-        if (_supplier != null) 'proveedor_id': _supplier,
-        if (_invoice.text.trim().isNotEmpty)
-          'numero_factura': _invoice.text.trim(),
-        'items': _items
-            .map((i) => {
-                  'producto_id': i['producto_id'],
-                  'cantidad': i['cantidad'],
-                  'precio_unitario': i['precio_unitario'],
-                  if (i['lote_codigo'] != null) 'lote_codigo': i['lote_codigo'],
-                  if (i['fecha_vencimiento'] != null)
-                    'fecha_vencimiento': i['fecha_vencimiento']
-                })
-            .toList(),
-      });
-      if (mounted) Navigator.pop(context, true);
-    } on DioException catch (e) {
-      if (mounted) {
-        setState(() => _error =
-            e.response?.data?['error']?['message'] as String? ??
-                'No se pudo guardar.');
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  String? _positive(String? value) =>
-      ((double.tryParse((value ?? '').replaceAll(',', '.')) ?? 0) > 0)
-          ? null
-          : 'Debe ser mayor que cero';
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        backgroundColor: context.colors.surface,
-        title: const Text('Nueva compra en borrador'),
-        content: SizedBox(
-            width: 500,
-            child: SingleChildScrollView(
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-              if (_loading) const LinearProgressIndicator(),
-              if (_error != null)
-                Text(_error!,
-                    style:
-                        TextStyle(color: Theme.of(context).colorScheme.error)),
-              DropdownButtonFormField<String>(
-                  borderRadius: BorderRadius.circular(18),
-                  isExpanded: true,
-                  decoration:
-                      const InputDecoration(labelText: 'Proveedor (opcional)'),
-                  key: ValueKey(_supplier),
-                  initialValue: _supplier,
-                  items: _suppliers
-                      .map((p) => DropdownMenuItem(
-                          value: p['id'] as String,
-                          child: Text(p['nombre_empresa'] as String,
-                              overflow: TextOverflow.ellipsis)))
-                      .toList(),
-                  onChanged:
-                      _saving ? null : (v) => setState(() => _supplier = v)),
-              Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                      icon: const Icon(Icons.add_business_outlined),
-                      label: const Text('Nuevo proveedor'),
-                      onPressed: _saving
-                          ? null
-                          : () async {
-                              final created =
-                                  await showDialog<Map<String, dynamic>>(
-                                      context: context,
-                                      builder: (_) => const SupplierDialog());
-                              if (created != null && mounted) {
-                                setState(() {
-                                  _suppliers.add(created);
-                                  _supplier = created['id'] as String;
-                                });
-                              }
-                            })),
-              const SizedBox(height: 8),
-              TextField(
-                  controller: _invoice,
-                  decoration: const InputDecoration(
-                      labelText: 'Número de factura (opcional)')),
-              const SizedBox(height: 16),
-              Form(
-                  key: _form,
-                  child: Column(children: [
-                    DropdownButtonFormField<String>(
-                        borderRadius: BorderRadius.circular(18),
-                        isExpanded: true,
-                        decoration:
-                            const InputDecoration(labelText: 'Producto'),
-                        items: _products
-                            .map((p) => DropdownMenuItem(
-                                value: p['id'] as String,
-                                child: Text(p['nombre'] as String,
-                                    overflow: TextOverflow.ellipsis)))
-                            .toList(),
-                        onChanged: _saving
-                            ? null
-                            : (v) => setState(() => _product = v),
-                        validator: (v) =>
-                            v == null ? 'Selecciona un producto' : null),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                        controller: _quantity,
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        decoration:
-                            const InputDecoration(labelText: 'Cantidad'),
-                        validator: _positive),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                        controller: _cost,
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        decoration: const InputDecoration(
-                            labelText: 'Costo por unidad (Bs.)'),
-                        validator: _positive),
-                    const SizedBox(height: 12),
-                    TextField(
-                        controller: _lotCode,
-                        maxLength: 80,
-                        decoration: const InputDecoration(
-                            labelText: 'Código de lote (opcional)')),
-                    ExpiryDateField(
-                        value: _expiry,
-                        onChanged: (v) => setState(() => _expiry = v)),
-                    const SizedBox(height: 8),
-                    TextButton.icon(
-                        onPressed: _saving ? null : _add,
-                        icon: const Icon(Icons.add),
-                        label: const Text('Agregar producto')),
-                  ])),
-              for (var i = 0; i < _items.length; i++)
-                ListTile(
-                    title: Text(_items[i]['nombre'] as String),
-                    subtitle: Text(
-                        '${_items[i]['cantidad']} × Bs. ${_items[i]['precio_unitario']} · Vence: ${displayDate(_items[i]['fecha_vencimiento'] as String?)}'),
-                    trailing: IconButton(
-                        tooltip: 'Quitar producto',
-                        icon: const Icon(Icons.close),
-                        onPressed: _saving
-                            ? null
-                            : () => setState(() => _items.removeAt(i)))),
-              const Text(
-                  'El stock ingresará después de aprobar y recibir la compra.'),
-            ]))),
-        actions: [
-          TextButton(
-              onPressed: _saving ? null : () => Navigator.pop(context),
-              child: const Text('Cancelar')),
-          FilledButton(
-              onPressed: _saving || _loading ? null : _save,
-              child: Text(_saving ? 'Guardando…' : 'Guardar borrador'))
-        ],
-      );
 }

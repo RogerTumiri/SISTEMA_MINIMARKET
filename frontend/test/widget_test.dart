@@ -1,3 +1,4 @@
+import 'package:minimarket_flutter/features/settings/presentation/screens/installation_screen.dart';
 import 'package:flutter/material.dart';
 import 'dart:io';
 import 'package:flutter/services.dart';
@@ -16,7 +17,7 @@ class FakeAuth extends AuthNotifier {
   @override
   AuthState build() => const AuthState.unauthenticated();
   @override
-  Future<void> login(String username, String password) async {
+  Future<void> login(String username, String password, {String? sucursalId}) async {
     calls++;
     state = const AuthMfaRequired(
         challengeToken: 'test',
@@ -27,7 +28,7 @@ class FakeAuth extends AuthNotifier {
 
 Widget login(FakeAuth auth, {bool reduced = true, bool dark = false}) =>
     ProviderScope(
-      overrides: [authProvider.overrideWith(() => auth)],
+      overrides: [installationStatusProvider.overrideWith((ref) async => false), authProvider.overrideWith(() => auth), branchesProvider.overrideWith((ref) async => [{'id':'jumbo','nombre':'Jumbo'},{'id':'lider','nombre':'Líder'}])],
       child: MaterialApp(
           debugShowCheckedModeBanner: false,
           theme:
@@ -55,6 +56,7 @@ void main() {
       (tester) async {
     final auth = FakeAuth();
     await tester.pumpWidget(login(auth));
+    await tester.pump();
     expect(find.byKey(const Key('theme-toggle')), findsNothing);
     await tester.ensureVisible(find.text('Ingresar al Sistema'));
     await tester.tap(find.text('Ingresar al Sistema'));
@@ -72,21 +74,21 @@ void main() {
     expect(find.text('Ingresar al Sistema'), findsNothing);
     expect(tester.takeException(), isNull);
   });
-  testWidgets('recovery validates email and incomplete reset links',
+  testWidgets('recovery validates email and code step fields',
       (tester) async {
     await tester.pumpWidget(const ProviderScope(
         child: MaterialApp(home: PasswordRecoveryScreen())));
-    await tester.tap(find.text('Enviar enlace'));
+    await tester.tap(find.text('Enviar código'));
     await tester.pump();
     expect(find.text('Escribe un correo válido'), findsOneWidget);
     await tester.pumpWidget(const ProviderScope(
         child: MaterialApp(home: PasswordRecoveryScreen(reset: true))));
     await tester.pump();
-    expect(
-        find.text(
-            'El enlace está incompleto. Solicita uno nuevo desde la pantalla de acceso.'),
-        findsOneWidget);
-    expect(find.text('Guardar contraseña'), findsNothing);
+    await tester.tap(find.text('Guardar contraseña'));
+    await tester.pump();
+    expect(find.text('Escribe un correo válido'), findsOneWidget);
+    expect(find.text('El código tiene 6 dígitos'), findsOneWidget);
+    expect(find.text('Revisa los requisitos de la contraseña'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   for (final size in [

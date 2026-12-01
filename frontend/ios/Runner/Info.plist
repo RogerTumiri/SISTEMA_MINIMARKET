@@ -3,15 +3,15 @@
 <plist version="1.0">
 <dict>
     <key>NSCameraUsageDescription</key>
-    <string>MiniMarket usa la cámara para leer códigos de barras y fotografiar productos.</string>
+    <string>PredictStock usa la cámara para leer códigos de barras y fotografiar productos.</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>MiniMarket permite elegir una foto para identificar cada producto.</string>
+    <string>PredictStock permite elegir una foto para identificar cada producto.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Minimarket Flutter</string>
+	<string>PredictStock</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -19,7 +19,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>minimarket_flutter</string>
+	<string>PredictStock</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

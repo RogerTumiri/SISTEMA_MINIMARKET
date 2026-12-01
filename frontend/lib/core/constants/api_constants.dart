@@ -8,7 +8,8 @@ class ApiConstants {
     'API_BASE_URL',
     defaultValue: '',
   );
-  static String get baseUrl => _configuredUrl.isNotEmpty
+  static String? runtimeUrl;
+  static String get baseUrl => !kIsWeb && runtimeUrl != null ? runtimeUrl! : _configuredUrl.isNotEmpty
       ? _configuredUrl
       : kIsWeb
           ? '${Uri.base.origin}/api/v1'

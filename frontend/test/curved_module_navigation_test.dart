@@ -1,3 +1,4 @@
+import 'package:minimarket_flutter/core/theme/app_theme.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -69,6 +70,9 @@ void main() {
     final (_, taps) = await _mount(tester);
     final bubble = find.byKey(_bubbleKey);
     final raised = tester.getTopLeft(bubble);
+    final circle = tester.widget<DecoratedBox>(
+        find.descendant(of: bubble, matching: find.byType(DecoratedBox)));
+    expect((circle.decoration as BoxDecoration).color, AppColors.primary);
     await expectLater(find.byKey(const Key('bar-preview')),
         matchesGoldenFile('goldens/navigation_raised.png'));
     expect(tester.widget<Icon>(find.byKey(_iconKey)).icon,

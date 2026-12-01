@@ -13,7 +13,7 @@ final sessionExpiryProvider=NotifierProvider<SessionExpiryNotifier,int>(SessionE
 
 final dioProvider=Provider<Dio>((ref){
   final dio=Dio(BaseOptions(baseUrl:ApiConstants.baseUrl,
-    connectTimeout:const Duration(seconds:10),receiveTimeout:const Duration(seconds:30),
+    connectTimeout:const Duration(seconds:20),receiveTimeout:const Duration(seconds:30),
     headers:{'Content-Type':'application/json','Accept':'application/json'}));
   final session=SessionInterceptor(dio:dio,storage:sessionStorage,
     refreshClient:Dio(BaseOptions(baseUrl:ApiConstants.baseUrl,

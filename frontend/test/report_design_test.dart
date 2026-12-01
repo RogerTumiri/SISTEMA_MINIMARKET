@@ -14,7 +14,13 @@ final data = <String, dynamic>{
     'ticket_promedio': 139.55,
     'total_anuladas': 1,
     'total_impuestos': 18.2,
-    'por_metodo_pago': {'EFECTIVO': 358.2, 'QR': 200}
+    'por_metodo_pago': {'EFECTIVO': 358.2, 'QR': 200},
+    'cobrado_pos': 558.2,
+    'importe_historico': 0,
+    'distribucion_pagos': [
+      {'metodo': 'EFECTIVO', 'origen': 'POS', 'etiqueta': 'Efectivo', 'monto': 358.2, 'porcentaje': 64.17},
+      {'metodo': 'QR', 'origen': 'POS', 'etiqueta': 'QR', 'monto': 200, 'porcentaje': 35.83},
+    ]
   },
   'ganancias': {
     'ganancia_bruta': 280,
